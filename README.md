@@ -280,7 +280,7 @@ and the design-of-record links).
 
 `util/run_tests.py` runs any subset of the repo's tests with the commands CI runs. It reads them from the
 workflows on every run, so it cannot drift from CI. It installs nothing: install the packages' `[test]` extras
-(above) and the runner's engine, `juniper-ci-tools>=0.10.0,<0.11.0`, into the environment you run it with. Without
+(above) and the runner's engine, `juniper-ci-tools>=0.10.0,<0.12.0`, into the environment you run it with. Without
 the engine the script prints the `pip install` that adds it and exits `3`.
 
 ```bash
