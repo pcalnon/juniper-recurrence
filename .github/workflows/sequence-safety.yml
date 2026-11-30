@@ -23,7 +23,7 @@
 #
 #    Like the other Wave-2 consumers (and unlike the two pioneers, which formerly invoked
 #    in-repo util/sequence_safety/ modules), this workflow installs the screens from PyPI
-#    (`juniper-ci-tools>=0.9.0,<0.11.0`) and drives the `juniper-symbol-loss-check` /
+#    (`juniper-ci-tools>=0.9.0,<0.12.0`) and drives the `juniper-symbol-loss-check` /
 #    `juniper-docs-additions-check` console scripts. The symbol screen is scoped to the
 #    five monorepo code trees -- `juniper-recurrence/**` (app), `juniper-recurrence-model/**`,
 #    `juniper-recurrence-client/**`, `bench/**`, `scripts/**` -- which cover every package
@@ -119,7 +119,7 @@ jobs:
           # >=0.8.0 is the first release carrying both console scripts + --scope.
           # The ceiling admits 0.10: this job runs a unittest suite, so util/run_tests.py's
           # unittest lane needs this range and ci-tooling.yml's (>=0.10.0) together.
-          pip install "juniper-ci-tools>=0.9.0,<0.11.0"
+          pip install "juniper-ci-tools>=0.9.0,<0.12.0"
           # tests/test_main_verify_catchup_base.py (next step) parses main-verify.yml.
           # This repo has no root pyproject to carry the dep -- it is a multi-package
           # monorepo -- so the guard's one requirement is installed explicitly here.
