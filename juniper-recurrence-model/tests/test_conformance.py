@@ -44,3 +44,20 @@ class TestRFFLMUConformance(TrainableModelConformance):
 
     def make_serializer(self):
         return LMUSerializer()
+
+
+class TestCurrentAlignmentLMUConformance(TrainableModelConformance):
+    """Drive the LMU regressor with the ``"current"`` input alignment (juniper-recurrence#247) through the contract.
+
+    The lossless round-trip is the check that binds: a serializer that dropped the alignment would reload a model that
+    holds the previous observation, and its predictions would differ.
+    """
+
+    def make_model(self):
+        return LMURegressor(d=16, theta=30.0, alignment="current")
+
+    def make_dataset(self):
+        return tiny_regression_3d()
+
+    def make_serializer(self):
+        return LMUSerializer()

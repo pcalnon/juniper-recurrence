@@ -39,7 +39,7 @@ import numpy as np
 from juniper_model_core import ModelSerializer, TaskType, Topology, TrainableModel, TrainingEvent, TrainResult
 
 from juniper_recurrence_model.readouts import LinearReadout, LinearReadoutSpec, ReadoutSpec, RidgeParam, build_readout_from_state
-from juniper_recurrence_model.units.lmu_varstep import VariableStepLMUMemory
+from juniper_recurrence_model.units.lmu_varstep import ALIGNMENTS, VariableStepLMUMemory
 
 __all__ = ["LMURegressor", "LMUSerializer"]
 
@@ -61,20 +61,31 @@ _CONSTANT_COLUMN_RTOL = 1e-8
 _CONSTANT_COLUMN_MAX_RELIABLE_D = 17
 
 
-def _drive_scale(u: np.ndarray, dt: np.ndarray | None, readout_index: np.ndarray) -> np.ndarray:
+def _drive_scale(u: np.ndarray, dt: np.ndarray | None, readout_index: np.ndarray, alignment: str = "previous") -> np.ndarray:
     """Each feature's largest drive magnitude over the steps that reach the memory state read out, shape ``(F,)``.
 
-    The state read at step ``readout_index[i]`` integrates ``u[i, k]`` over the gap ``dt[i, k + 1]``, for
-    ``k < readout_index[i]`` (the zero-order hold of :meth:`VariableStepLMUMemory.rollout_batch`). The readout
-    step's own drive, every step after it (padding past ``seq_lengths``, steps after the last ``readout_mask`` step)
-    and a step followed by a zero gap never enter the state, so they do not set the scale: a padded sentinel would
+    Under ``alignment="previous"`` the state read at step ``readout_index[i]`` integrates ``u[i, k]`` over the gap
+    ``dt[i, k + 1]``, for ``k < readout_index[i]``; under ``"current"`` it integrates ``u[i, k]`` over ``dt[i, k]``,
+    for ``1 <= k <= readout_index[i]`` (the zero-order hold of :meth:`VariableStepLMUMemory.rollout_batch`). Every
+    other drive never enters the state, so it does not set the scale: under ``"previous"`` the readout step's own
+    drive, under ``"current"`` the first step's, and under both every step after the readout step (padding past
+    ``seq_lengths``, steps after the last ``readout_mask`` step) and a drive whose gap is zero. A padded sentinel would
     otherwise flag a moving feature's columns as constant. ``dt=None`` is the unit-spacing fallback.
     """
+    if alignment not in ALIGNMENTS:
+        raise ValueError(f"alignment must be one of {ALIGNMENTS}; got {alignment!r}")
     u = np.abs(np.asarray(u, dtype=float))
     n, n_steps, _ = u.shape
     enters = np.zeros((n, n_steps), dtype=bool)
-    enters[:, :-1] = True if dt is None else np.asarray(dt, dtype=float)[:, 1:] > 0.0
-    enters &= np.arange(n_steps)[None, :] < np.reshape(readout_index, (-1, 1))  # (n,), or one index for every window (a scalar seq_lengths, which _memory_block broadcasts)
+    # The gap each step's drive is held over: dt[:, k + 1] under "previous", dt[:, k] under "current".
+    held = True if dt is None else np.asarray(dt, dtype=float)[:, 1:] > 0.0
+    last = np.reshape(readout_index, (-1, 1))  # (n,), or one index for every window (a scalar seq_lengths, which _memory_block broadcasts)
+    if alignment == "current":
+        enters[:, 1:] = held
+        enters &= np.arange(n_steps)[None, :] <= last
+    else:
+        enters[:, :-1] = held
+        enters &= np.arange(n_steps)[None, :] < last
     return np.max(np.where(enters[:, :, None], u, 0.0), axis=(0, 1), initial=0.0)
 
 
@@ -158,11 +169,31 @@ class LMURegressor(TrainableModel):
     random_seed:
         Carried for the contract and used to seed any data-independent readout randomness (e.g.
         the RFF projection). The closed-form linear fit is deterministic regardless.
+    alignment:
+        Which observation the memory's zero-order hold integrates over ``(t[k-1], t[k]]``
+        (juniper-recurrence#247; :data:`~juniper_recurrence_model.units.lmu_varstep.ALIGNMENTS`).
+        ``"previous"`` (default, and the only drive before this keyword) holds ``X[:, k-1]``, so the state read
+        at a window's last step leaves out the window's last row. ``"current"`` holds ``X[:, k]``,
+        the paper's equation (4): the last row is read, and the first never enters. Both ``fit`` and
+        ``predict`` use it, the serializer saves it, and the constant-column guard's drive scale
+        follows it. In juniper-ml's LMU equities study (``notes/JUNIPER_2026-12-01_JUNIPER-RECURRENCE_LMU-EQUITIES-SKILL-STUDY.md``,
+        D and F.2; the linear readout with ``ridge="gcv"``, d 16, the data-driven theta, means over its 12
+        development datasets), ``"current"`` raised cross-validated r² on the absolute next-day return by 0.010 to
+        0.030 for four scale-free inputs (``ret_range``, ``absret``, ``absret_range``, ``window_z``) but took
+        ``returns`` there to -181,659 and ``logrel`` to -1,002, and it took the raw level inputs to -295,856 and
+        ``returns`` to -208,059 on the next-day return: judge it on held-out data, input by input.
     """
 
-    def __init__(self, d: int = 16, theta: float | None = None, *, readout: ReadoutSpec | None = None, ridge: RidgeParam = 0.0, time_unit: str = "steps", random_seed: int | None = 0) -> None:
+    #: An instance pickled before juniper-recurrence#247 has no ``_alignment``: it held the previous observation, as
+    #: :meth:`LMUSerializer.load` assumes for a file without the key.
+    _alignment: str = "previous"
+
+    def __init__(self, d: int = 16, theta: float | None = None, *, readout: ReadoutSpec | None = None, ridge: RidgeParam = 0.0, time_unit: str = "steps", random_seed: int | None = 0, alignment: str = "previous") -> None:
         if readout is not None and ridge != 0.0:
             raise ValueError("pass either a `readout` spec or a `ridge` value, not both; `ridge` configures the default linear readout")
+        if alignment not in ALIGNMENTS:
+            raise ValueError(f"alignment must be one of {ALIGNMENTS}; got {alignment!r}")
+        self._alignment = str(alignment)
         self.task_type: TaskType = "regression"
         self.random_seed = random_seed
         self.d = int(d)
@@ -179,6 +210,16 @@ class LMURegressor(TrainableModel):
         self._n_features: int | None = None
         self._uses_target_dt: bool = False
         self._metrics: dict[str, float] = {}
+
+    @property
+    def alignment(self) -> str:
+        """The memory's input alignment (juniper-recurrence#247), fixed at construction.
+
+        Read-only: a value changed after ``fit`` would pair the fitted readout with another feature map, and a subclass
+        that shifts its own input and assigns ``alignment`` (the juniper-ml study harness's ``ProtoLMU``) would shift
+        it twice.
+        """
+        return self._alignment
 
     @property
     def _coef(self) -> np.ndarray | None:
@@ -217,7 +258,7 @@ class LMURegressor(TrainableModel):
         if dt is None:
             dt = np.zeros((n, n_steps))
             dt[:, 1:] = 1.0  # uniform unit-spacing fallback (bare predict(X) — no timing supplied)
-        trajectory = self._memory.rollout_batch(X, dt)  # (n, T, F, d)
+        trajectory = self._memory.rollout_batch(X, dt, alignment=self.alignment)  # (n, T, F, d)
         idx = self._readout_index(n, n_steps, readout_mask, seq_lengths)
         return trajectory[np.arange(n), idx].reshape(n, n_features * self.d)  # (n, F*d)
 
@@ -231,15 +272,16 @@ class LMURegressor(TrainableModel):
     def _constant_columns(self, memory_block: np.ndarray, X: np.ndarray, dt: np.ndarray | None, readout_index: np.ndarray) -> np.ndarray:
         """The constant-column mask (juniper-recurrence#245) of the training ``memory_block``.
 
-        It assumes this class's drive (``X`` itself, under the zero-order hold :func:`_drive_scale` describes) and
-        layout (one or more feature-major ``F·d`` banks of order ``d``). A subclass that changes either -- another
-        input alignment, banks of other orders, appended columns -- overrides this, or its columns are judged against
-        the wrong feature's scale. A block whose width is not a multiple of ``F·d`` gets no guard, and the fit says so.
+        It assumes this class's drive (``X`` itself, held under ``self.alignment`` as :func:`_drive_scale` describes)
+        and layout (one or more feature-major ``F·d`` banks of order ``d``). A subclass that changes either -- a
+        transformed drive, banks of other orders, appended columns -- overrides this, or its columns are judged
+        against the wrong feature's scale. A block whose width is not a multiple of ``F·d`` gets no guard, and the fit
+        says so.
         """
         width = X.shape[2] * self.d
         if width and memory_block.shape[1] % width:
             logger.info("LMU readout: the memory block's %d columns are not banks of F·d = %d, so the constant-column guard (juniper-recurrence#245) is off for this fit", memory_block.shape[1], width)
-        return _constant_memory_columns(memory_block, _drive_scale(X, dt, readout_index), self.d)
+        return _constant_memory_columns(memory_block, _drive_scale(X, dt, readout_index, self.alignment), self.d)
 
     # ----- TrainableModel contract ---------------------------------------------------
     def fit(self, X: np.ndarray, y: np.ndarray, *, X_val: np.ndarray | None = None, y_val: np.ndarray | None = None, on_event: Any = None, **kw: Any) -> TrainResult:
@@ -381,6 +423,8 @@ class LMURegressor(TrainableModel):
                 # DP-3: nested readout descriptor (the LMU envelope keys above stay frozen — esp.
                 # meta["d"] = memory order, asserted ==4 by the recurrence app's test_routes).
                 "readout": {"kind": readout_kind},
+                # juniper-recurrence#247: the observation the memory's hold integrates per interval.
+                "alignment": self.alignment,
             },
         }
 
@@ -420,6 +464,7 @@ class LMUSerializer(ModelSerializer):
             "ridge": model.ridge if not isinstance(model.ridge, str) else 0.0,
             "time_unit": model.time_unit,
             "random_seed": model.random_seed,
+            "alignment": model.alignment,
             "task_type": model.task_type,
             "in_shape": list(model._in_shape),
             "out_shape": list(model._out_shape),
@@ -444,7 +489,8 @@ class LMUSerializer(ModelSerializer):
             else:
                 arrays = {key[len(_READOUT_ARRAY_PREFIX) :]: data[key] for key in data.files if key.startswith(_READOUT_ARRAY_PREFIX)}
                 readout = build_readout_from_state(arrays, readout_descriptor)
-        model = LMURegressor(d=meta["d"], theta=meta["theta"], time_unit=meta["time_unit"], random_seed=meta["random_seed"])
+        # A file written before juniper-recurrence#247 has no "alignment": its model held the previous observation.
+        model = LMURegressor(d=meta["d"], theta=meta["theta"], time_unit=meta["time_unit"], random_seed=meta["random_seed"], alignment=meta.get("alignment", "previous"))
         model._readout = readout
         if isinstance(readout, LinearReadout):
             model.ridge = readout.ridge
