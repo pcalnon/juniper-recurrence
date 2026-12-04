@@ -342,6 +342,99 @@ def test_linear_standardisation_guards_a_zero_variance_column():
     assert ro._std[2] == 1.0
 
 
+# --- juniper-recurrence#245: a column marked constant on the training fold is held at 0 ---------
+
+
+def _rounding_noise_block(seed: int = 41):
+    """Column 2 is a level constant up to rounding on the training fold; column 0 carries the signal."""
+    M, extra, rng = _block(n=200, p=6, k=0, seed=seed)
+    M[:, 2] = 150.0 + 1e-12 * rng.normal(size=200)
+    y = M[:, :1] + 0.1 * rng.normal(size=(200, 1))
+    return M, extra, y, np.array([False, False, True, False, False, False])
+
+
+def test_standardize_fit_gives_a_constant_column_an_infinite_std():
+    M, _, _ = _block(n=50, p=4, seed=40)
+    mean, std = _standardize_fit(M, np.array([False, True, False, False]))
+    plain_mean, plain_std = _standardize_fit(M)
+    np.testing.assert_array_equal(mean, plain_mean)
+    assert std[1] == np.inf
+    np.testing.assert_array_equal(np.delete(std, 1), np.delete(plain_std, 1))
+    assert np.all(((M - mean) / std)[:, 1] == 0.0)
+
+
+@pytest.mark.parametrize("ridge", ["gcv", 1.0])
+def test_a_constant_column_cannot_move_a_linear_prediction(ridge):
+    """The study's C.3 mechanism 1: constant up to rounding on train, moving in eval."""
+    M, extra, y, constant = _rounding_noise_block()
+    moved = M[:5].copy()
+    moved[:, 2] = 120.0
+    unguarded = LinearReadout(ridge=ridge)
+    unguarded.fit(M, extra, y)
+    assert np.max(np.abs(unguarded.predict(moved, extra[:5]) - unguarded.predict(M[:5], extra[:5]))) > 1e3, "the fixture must be the dangerous shape, or the assertion below proves nothing"
+    guarded = LinearReadout(ridge=ridge)
+    guarded.fit(M, extra, y, constant_columns=constant)
+    assert guarded._std[2] == np.inf
+    np.testing.assert_array_equal(guarded.predict(moved, extra[:5]), guarded.predict(M[:5], extra[:5]))
+
+
+def test_a_constant_column_cannot_move_an_rff_prediction():
+    M, extra, y, constant = _rounding_noise_block()
+    moved = M[:5].copy()
+    moved[:, 2] = 120.0
+    ro = RFFReadout(n_features_out=32, ridge=1.0)
+    ro.fit(M, extra, y, random_seed=0, constant_columns=constant)
+    np.testing.assert_array_equal(ro.predict(moved, extra[:5]), ro.predict(M[:5], extra[:5]))
+
+
+def test_the_ridge_zero_linear_solve_ignores_the_constant_column_mask():
+    """``ridge=0.0`` is the raw, never-standardised conformance baseline: the mask changes nothing there."""
+    M, extra, y, constant = _rounding_noise_block()
+    plain = LinearReadout(ridge=0.0)
+    plain.fit(M, extra, y)
+    masked = LinearReadout(ridge=0.0)
+    masked.fit(M, extra, y, constant_columns=constant)
+    np.testing.assert_array_equal(masked.coef, plain.coef)
+    assert masked.standardized is False
+
+
+def _linear_ridge_one() -> LinearReadout:
+    return LinearReadout(ridge=1.0)
+
+
+def _linear_ridge_zero() -> LinearReadout:
+    return LinearReadout(ridge=0.0)
+
+
+def _linear_gcv() -> LinearReadout:
+    return LinearReadout(ridge="gcv")
+
+
+def _rff_ridge_one() -> RFFReadout:
+    return RFFReadout(n_features_out=16, ridge=1.0)
+
+
+@pytest.mark.parametrize("mask", [np.array([True]), [2], np.array([0, 0, 1, 0, 0, 0]), np.zeros(4, dtype=bool), np.zeros((6, 1), dtype=bool)], ids=["bool-length-1", "index-list", "int-0-1", "bool-length-4", "bool-6x1"])
+@pytest.mark.parametrize("make", [_linear_ridge_one, _linear_ridge_zero, _linear_gcv, _rff_ridge_one])
+def test_a_malformed_constant_columns_mask_is_refused(make, mask):
+    """Cast to bool and broadcast, a length-1 mask or an index list would silently mark every column constant."""
+    M, extra, y, _ = _rounding_noise_block()
+    with pytest.raises(ValueError, match=r"constant_columns must be a boolean mask of shape \(6,\)"):
+        make().fit(M, extra, y, constant_columns=mask)
+
+
+def test_a_guarded_fit_persists_its_infinite_std_and_reloads_bit_exact():
+    M, extra, y, constant = _rounding_noise_block()
+    ro = LinearReadout(ridge="gcv")
+    ro.fit(M, extra, y, constant_columns=constant)
+    arrays, descriptor = ro.save_state()
+    assert arrays["std"][2] == np.inf
+    restored = LinearReadout.from_state(arrays, descriptor)
+    moved = M[:5].copy()
+    moved[:, 2] = 120.0
+    np.testing.assert_array_equal(restored.predict(moved, extra[:5]), ro.predict(moved, extra[:5]))
+
+
 def test_gcv_invalid_ridge_string_raises():
     M, extra, rng = _block()
     y = rng.normal(size=(M.shape[0], 1))

@@ -30,6 +30,61 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
     predictions. Both seeds now abstain to the same mean. `test_rff_deterministic_from_seed` now uses a target with
     signal, and `test_rff_readout_differs_across_seeds` uses a fixed `ridge=1.0`.
 
+- **A memory column whose train spread is tiny against its feature's scale is held at its train mean, instead of
+  standardized by that spread** (juniper-recurrence#245; R1 of juniper-ml's
+  `notes/JUNIPER_2026-12-01_JUNIPER-RECURRENCE_LMU-EQUITIES-SKILL-STUDY.md`). `_standardize_fit` replaced a train
+  std only when it was exactly 0. A feature that did not move over a training fold (a 52-week low with no new low)
+  gave memory columns whose train std was rounding noise: 6.4e-12 to 1.2e-8 on a level of 28.69 in the study's
+  probe (2.2e-13 to 4.2e-10 of the input's scale). An evaluation row where the feature moved then landed 4e9 to
+  2e10 sigma out of support, and the `ridge: gcv` readout scored fold r² of −2.0e13 to −3.9e13.
+  - `LMURegressor.fit` marks a memory column constant when its train std is at most 1e-8 of its feature's drive
+    scale. That scale is the largest magnitude of the feature's drive over the steps that reach the memory state
+    read out: `u[k]` before the readout step and not followed by a zero gap. The readout step's own value, padding
+    past `seq_lengths` and steps after the last `readout_mask` step never reach that state, so they do not set the
+    scale.
+  - `fit` passes the mask to the readout, which gives a marked column an infinite std. Its standardized value is
+    then exactly 0 at fit and at predict, whatever the feature does later. The infinite std is persisted, so any
+    version from 0.5.0 loading the saved model predicts the same.
+  - The threshold is a robustness rule, not a rounding detector. A spread this small against its feature's scale
+    cannot be standardized safely, whether it is rounding noise or the decayed trace of a move long before the
+    window's end. At d 16 and theta 21 on the study's megacap5 pool (2017-2024, look-back 64), the guard holds 4
+    `week52_low` columns whose spread an exact zero-order hold reproduces (to within 0.5%, up to 9.5e-9 of scale),
+    beside 70 `cost_basis` columns whose spread is mostly rounding (10 to 268 times the exact hold's). Holding all 74
+    moves that dataset's cv_r2 from −1.778 to −1.788; no fold shows skill either way.
+  - Every rung that standardizes is covered: linear with a non-zero `ridge` (`"gcv"` included), RFF and MLP.
+    `ridge=0.0`, the raw conformance baseline, is unchanged and still exposed: a train-constant feature that moves in
+    evaluation can still move its predictions by orders of magnitude. `fit` logs the count at INFO and says whether
+    the columns were held.
+  - A readout whose `fit` takes no `constant_columns` keyword (written against the protocol before this change) is
+    fitted as before, unguarded. The `Readout` protocol's `fit` signature is unchanged, so such a readout still
+    conforms. The shipped readouts refuse a `constant_columns` that is not a boolean mask with one entry per column of
+    `M`, raising `ValueError`.
+  - A subclass whose memory block is several F·d banks side by side, as the study harness's `theta_multipliers`
+    builds it, is guarded bank by bank. A block of any other width is not guarded, and `fit` logs that the guard is
+    off. A subclass with another drive or column layout overrides `LMURegressor._constant_columns`.
+  - The threshold is the study's tested 1e-8. On the study's 12 development datasets, over every crossval fold's
+    training rows and theta 5, 10, 21 and the data-driven value, its decisions on the model's memory match those on an
+    exact zero-order hold at d 16, and all but one at d 17 (theta 21). At d 18, 22 constant columns escape (20 at
+    theta 5, 2 at theta 21); at d 19 and 20, 322 to 736 escape at theta 5, 10 and 21. The eigendecomposition route's
+    own error passes 1e-8 of a feature's scale at d 17 (3.1e-8 to 3.6e-8; juniper-recurrence#248), and its spread
+    across windows passes it at d 18 (1.75e-8 to 1.95e-8). At d 24 and d 32 that rounding puts a constant feature's
+    columns at up to 1.7e-5 and 8.6e-3 of scale, more than the smallest spread of a moving feature's columns on the
+    same memory (3.0e-7 and 8.2e-6), so no threshold separates them. So from d 18 `fit` logs a WARNING whenever the
+    guard applies. Fix #248 first, then re-derive the threshold from what rounding remains.
+  - Measured through the service path, with this change and #246's: all 324 of the study's guard tasks (linear `gcv`
+    on the d and theta axes, linear at five fixed ridges, RFF at ridge 1 and `gcv`) ran and equal its `const_guard`
+    prototype. 310 are bit-identical on every fold r², and the other 14 are within 4.5e-13 relative. Every task's
+    fold r² is also bit-identical to this change's first version, whose scale counted every step.
+    - At d 16, mean cv_r2 over the 12 datasets goes from −3.3e11 with #246 alone to −0.426 at theta 5, and from
+      −4.2e11 to −18.0 at theta 10.
+    - Theta 21 is −0.528, against −0.346 with #246 alone. In AAPL 2017-2024 at look-back 64, fold 2, removing the
+      constant columns ends GCV's null-model selection, and the λ = 1,000 fit then scores −10.79 against the
+      abstention's −0.0057. That −10.79 is the study's C.3 mechanism 3: a `total_shares` column far out of support in
+      evaluation (|z| 823), which no 1e-8 guard sees.
+    - Theta 42 stays at −1.04e5 with or without the guard. The columns that blow up there are not constant at 1e-8
+      of scale, yet land far out of support in evaluation.
+    - No row shows skill.
+
 - **The TestPyPI import smoke installs the package's own runtime ranges.** `publish-recurrence-model.yml`
   installed `juniper-model-core>=0.1.0,<0.2.0` for the smoke while `dependencies` requires `>=0.2.0,<0.4.0`, so
   every publish since the floor rose to 0.2.0 smoked the wheel against a model-core its own metadata excludes.

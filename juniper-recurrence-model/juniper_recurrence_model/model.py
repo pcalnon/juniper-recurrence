@@ -29,7 +29,9 @@ is a deferred increment, gated behind a ``[torch]`` extra.)
 
 from __future__ import annotations
 
+import inspect
 import json
+import logging
 import os
 from typing import Any
 
@@ -41,8 +43,73 @@ from juniper_recurrence_model.units.lmu_varstep import VariableStepLMUMemory
 
 __all__ = ["LMURegressor", "LMUSerializer"]
 
+logger = logging.getLogger(__name__)
+
 #: npz key prefix under which a readout's fitted arrays are namespaced (DP-3 serializer schema 2).
 _READOUT_ARRAY_PREFIX = "readout__"
+
+#: A memory column is constant on the training fold when its train std is at most this fraction of its FEATURE's
+#: largest drive magnitude (juniper-recurrence#245; the ``const_guard`` the juniper-ml LMU equities study tested).
+#: It is a robustness rule, not a rounding detector: a spread this small against the feature's scale cannot be
+#: standardised safely, whether it is rounding noise or the decayed trace of a move long before the window's end.
+_CONSTANT_COLUMN_RTOL = 1e-8
+
+#: The largest memory order at which the guard's decisions match those on an exact zero-order hold on the study's
+#: data to within one column (all match at d 16; one column differs at d 17). From d 18 the eigendecomposition
+#: route's rounding spread reaches the threshold (juniper-recurrence#248), so constant columns escape and ``fit``
+#: warns: re-derive both once #248 is fixed.
+_CONSTANT_COLUMN_MAX_RELIABLE_D = 17
+
+
+def _drive_scale(u: np.ndarray, dt: np.ndarray | None, readout_index: np.ndarray) -> np.ndarray:
+    """Each feature's largest drive magnitude over the steps that reach the memory state read out, shape ``(F,)``.
+
+    The state read at step ``readout_index[i]`` integrates ``u[i, k]`` over the gap ``dt[i, k + 1]``, for
+    ``k < readout_index[i]`` (the zero-order hold of :meth:`VariableStepLMUMemory.rollout_batch`). The readout
+    step's own drive, every step after it (padding past ``seq_lengths``, steps after the last ``readout_mask`` step)
+    and a step followed by a zero gap never enter the state, so they do not set the scale: a padded sentinel would
+    otherwise flag a moving feature's columns as constant. ``dt=None`` is the unit-spacing fallback.
+    """
+    u = np.abs(np.asarray(u, dtype=float))
+    n, n_steps, _ = u.shape
+    enters = np.zeros((n, n_steps), dtype=bool)
+    enters[:, :-1] = True if dt is None else np.asarray(dt, dtype=float)[:, 1:] > 0.0
+    enters &= np.arange(n_steps)[None, :] < np.reshape(readout_index, (-1, 1))  # (n,), or one index for every window (a scalar seq_lengths, which _memory_block broadcasts)
+    return np.max(np.where(enters[:, :, None], u, 0.0), axis=(0, 1), initial=0.0)
+
+
+def _constant_memory_columns(block: np.ndarray, scale: np.ndarray, d: int) -> np.ndarray:
+    """Boolean mask of the memory columns whose train spread is too small against their feature's scale to standardise.
+
+    A feature that does not move over a training fold -- a 52-week low with no new low -- gives memory columns that
+    vary only by rounding: train std 6.4e-12 to 1.2e-8 on a level of 28.69 in the study's probe. That is noise
+    relative to the input, but O(1) relative to the column's own magnitude (orders 1 to 15 have std / own maximum
+    1.05e-3 to 0.45), so no per-column test can see it; column ``(f, k)`` is judged against ``scale[f]``, feature
+    ``f``'s largest drive magnitude (:func:`_drive_scale`), instead. ``block`` is ``(n, F·d)`` in the feature-major
+    layout :meth:`LMURegressor._memory_block` builds (column ``f·d + k``), or several such banks side by side, as a
+    subclass that concatenates memories at several thetas builds them. A block of any other width is a layout this
+    function cannot map, so no column is marked.
+    """
+    width = scale.shape[0] * d
+    if width == 0 or block.shape[1] % width != 0:
+        return np.zeros(block.shape[1], dtype=bool)
+    feature_of_column = (np.arange(block.shape[1]) % width) // d  # one or more F·d banks, feature-major within each
+    return np.asarray(block.std(axis=0) <= _CONSTANT_COLUMN_RTOL * scale[feature_of_column], dtype=bool)
+
+
+def _accepts_constant_columns(readout: Any) -> bool:
+    """Whether ``readout.fit`` takes the ``constant_columns`` keyword.
+
+    The shipped readouts do. A readout written against the protocol before juniper-recurrence#245 does not, and is
+    fitted as before, unguarded, rather than broken by an unexpected keyword. A ``fit`` that takes ``**kwargs`` is
+    assumed to accept it: a decorator that forwards ``**kwargs`` to an older ``fit`` without ``functools.wraps``
+    hides that ``fit``'s signature, and the call raises ``TypeError``.
+    """
+    try:
+        params = inspect.signature(readout.fit).parameters
+    except (TypeError, ValueError):  # a builtin or C-level callable without a signature
+        return False
+    return "constant_columns" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 def _regression_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
@@ -62,7 +129,9 @@ class LMURegressor(TrainableModel):
     Parameters
     ----------
     d:
-        LMU memory order (Legendre coefficients per feature). Practical range ~4..64.
+        LMU memory order (Legendre coefficients per feature). Practical range ~4..64. Above 17 the
+        constant-column guard (juniper-recurrence#245) can miss constant columns until
+        juniper-recurrence#248 is fixed, and ``fit`` logs a WARNING when it applies.
     theta:
         Memory window length, in the same real-time units as ``dt`` (e.g. calendar days).
         ``None`` (default) resolves it data-drivenly at ``fit``: the median per-window total
@@ -159,6 +228,19 @@ class LMURegressor(TrainableModel):
         horizon = np.zeros(n) if target_dt is None else np.asarray(target_dt, dtype=float).reshape(n)
         return horizon[:, None]
 
+    def _constant_columns(self, memory_block: np.ndarray, X: np.ndarray, dt: np.ndarray | None, readout_index: np.ndarray) -> np.ndarray:
+        """The constant-column mask (juniper-recurrence#245) of the training ``memory_block``.
+
+        It assumes this class's drive (``X`` itself, under the zero-order hold :func:`_drive_scale` describes) and
+        layout (one or more feature-major ``F·d`` banks of order ``d``). A subclass that changes either -- another
+        input alignment, banks of other orders, appended columns -- overrides this, or its columns are judged against
+        the wrong feature's scale. A block whose width is not a multiple of ``F·d`` gets no guard, and the fit says so.
+        """
+        width = X.shape[2] * self.d
+        if width and memory_block.shape[1] % width:
+            logger.info("LMU readout: the memory block's %d columns are not banks of F·d = %d, so the constant-column guard (juniper-recurrence#245) is off for this fit", memory_block.shape[1], width)
+        return _constant_memory_columns(memory_block, _drive_scale(X, dt, readout_index), self.d)
+
     # ----- TrainableModel contract ---------------------------------------------------
     def fit(self, X: np.ndarray, y: np.ndarray, *, X_val: np.ndarray | None = None, y_val: np.ndarray | None = None, on_event: Any = None, **kw: Any) -> TrainResult:
         X = np.asarray(X, dtype=float)
@@ -208,7 +290,26 @@ class LMURegressor(TrainableModel):
             val_block = self._memory_block(np.asarray(X_val, dtype=float), kw.get("dt_val"), kw.get("readout_mask_val"), kw.get("seq_lengths_val"))
             val_side = self._side_channel(kw.get("target_dt_val"), n_val)
 
-        self._readout.fit(memory_block, side_channel, y, M_val=val_block, extra_val=val_side, y_val=y_val_arr, random_seed=self.random_seed)
+        # juniper-recurrence#245: memory columns whose train spread is at most 1e-8 of their feature's scale cannot be
+        # standardised safely; a readout that standardises holds them at their train mean (standardised value 0).
+        readout_index = self._readout_index(n, n_steps, kw.get("readout_mask"), kw.get("seq_lengths"))
+        constant = self._constant_columns(memory_block, X, kw.get("dt"), readout_index)
+        guard = {"constant_columns": constant} if _accepts_constant_columns(self._readout) else {}
+        self._readout.fit(memory_block, side_channel, y, M_val=val_block, extra_val=val_side, y_val=y_val_arr, random_seed=self.random_seed, **guard)
+        guarded = bool(guard) and getattr(self._readout, "standardized", True)  # the raw ridge=0.0 solve never standardises
+        if constant.any():
+            std = getattr(self._readout, "_std", None)  # a shipped standardising rung holds a marked column by giving it std=+inf
+            if guarded and std is not None and np.shape(std) == constant.shape and bool(np.all(np.isinf(np.asarray(std)[constant]))):
+                outcome = "held at their train mean"
+            elif guarded:
+                outcome = f"NOT shown held: readout {type(self._readout).__name__} took constant_columns but reports no infinite std for them"
+            elif guard:
+                outcome = "NOT held: the ridge=0.0 solve does not standardise"
+            else:
+                outcome = f"NOT held: readout {type(self._readout).__name__} takes no constant_columns"
+            logger.info("LMU readout: %d of %d memory column(s) are constant on the training fold (train std <= %.0e of their feature's drive scale); %s", int(constant.sum()), constant.size, _CONSTANT_COLUMN_RTOL, outcome)
+        if guarded and self.d > _CONSTANT_COLUMN_MAX_RELIABLE_D:
+            logger.warning("LMU readout: at d=%d the constant-column guard (juniper-recurrence#245) can miss constant memory columns: from d %d the eigendecomposition route's rounding spread reaches its %.0e threshold (juniper-recurrence#248)", self.d, _CONSTANT_COLUMN_MAX_RELIABLE_D + 1, _CONSTANT_COLUMN_RTOL)
         if self._readout.kind == "linear":
             # Propagate a GCV-selected λ (or the fixed penalty) to the envelope so meta["ridge"]
             # records it (the lossless test can't catch its omission). After a null-model selection it is

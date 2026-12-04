@@ -96,7 +96,7 @@ class MLPReadout:
         """Flatten the module's weights/biases to named float32 numpy arrays (the serialization unit)."""
         return {f"{name}_{p}": getattr(getattr(net, name), p).detach().cpu().numpy().astype(np.float32) for name in _LAYER_NAMES for p in ("weight", "bias")}
 
-    def fit(self, M: np.ndarray, extra: np.ndarray, y: np.ndarray, *, M_val: np.ndarray | None = None, extra_val: np.ndarray | None = None, y_val: np.ndarray | None = None, random_seed: int | None = None) -> None:
+    def fit(self, M: np.ndarray, extra: np.ndarray, y: np.ndarray, *, M_val: np.ndarray | None = None, extra_val: np.ndarray | None = None, y_val: np.ndarray | None = None, random_seed: int | None = None, constant_columns: np.ndarray | None = None) -> None:
         torch = _require_torch()
         torch.use_deterministic_algorithms(True)
         torch.set_num_threads(1)
@@ -107,7 +107,7 @@ class MLPReadout:
         y = np.asarray(y, dtype=float)
         if y.ndim == 1:
             y = y[:, None]
-        mean, std = _standardize_fit(M)
+        mean, std = _standardize_fit(M, constant_columns)  # juniper-recurrence#245: constant columns hold at 0
         y_std = y.std(axis=0)
         # Store standardization stats as float32: save_state persists them as float32 and the predict
         # path casts to float32 tensors anyway, so float64 stats would make a reloaded readout diverge
