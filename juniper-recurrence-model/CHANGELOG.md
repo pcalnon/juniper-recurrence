@@ -8,6 +8,8 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
 ### Added
 
 - **`constant_columns`, an optional keyword of the public readouts' `fit`** (`LinearReadout` and `RFFReadout`, and
