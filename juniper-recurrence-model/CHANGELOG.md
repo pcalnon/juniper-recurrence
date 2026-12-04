@@ -8,6 +8,17 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+### Added
+
+- **`constant_columns`, an optional keyword of the public readouts' `fit`** (`LinearReadout` and `RFFReadout`, and
+  `MLPReadout` with the `[torch]` extra; juniper-recurrence#245). It is a boolean mask with one entry per column of
+  `M`, marking memory columns constant on the training fold, and the shipped readouts refuse any other value with
+  `ValueError`. A rung that standardizes `M` holds a marked column at its train mean; the raw `ridge=0.0` solve
+  ignores it. `LMURegressor.fit` computes the mask (the overridable `LMURegressor._constant_columns`) and passes it
+  only to a `fit` that accepts it. The `Readout` protocol's `fit` signature is unchanged, so a readout written
+  before this still conforms. A new public keyword makes the next release a MINOR one (see the Fixed entry below
+  for the change it carries).
+
 ### Fixed
 
 - **When GCV selects the null model, the readout now returns the intercept-only fit** (juniper-recurrence#246; R2
