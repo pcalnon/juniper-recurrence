@@ -72,7 +72,7 @@ dependencies = [
     # every crossval request raised TypeError and answered 500. bench/run_benchmark.py makes the same call
     # and installs through this pin. juniper-recurrence-model keeps >=0.2.0: it never passes groups=.
     "juniper-model-core[crossval]>=0.3.0,<0.4.0",
-    "juniper-recurrence-model>=0.6.0,<0.7.0",
+    "juniper-recurrence-model>=0.6.0,<0.8.0",
     "juniper-data-client>=0.6.0,<0.7.0",
 ]
 
@@ -110,7 +110,7 @@ torch = [
     # >=0.5.0,<0.6.0 -- disjoint ranges, so `pip install "juniper-recurrence[torch]==0.7.0"` could not
     # resolve (found 2026-10-19 in the index's requires_dist). tests/test_pyproject_floors.py pins the
     # three model ranges and the image lock to one specifier set.
-    "juniper-recurrence-model[torch]>=0.6.0,<0.7.0",
+    "juniper-recurrence-model[torch]>=0.6.0,<0.8.0",
 ]
 # Benchmark / evaluation harness (the bench/ directory; not part of the published dist).
 # juniper-data>=0.9.0 ships the synthetic Δt generators (#187/#188) + scaling meta (#189), the
@@ -140,7 +140,7 @@ bench-equities = [
 # floor is the app's own >=0.4.0 (see dependencies), which subsumes both that and the >=0.3.0
 # decision 11's `derive_full_split` requires.
 bench-torch = [
-    "juniper-recurrence-model[torch]>=0.6.0,<0.7.0",
+    "juniper-recurrence-model[torch]>=0.6.0,<0.8.0",
 ]
 # G-5 benchmark figures (bench.plots): forecast-vs-truth, residuals, Δt distribution, and the
 # per-model r2 comparison. Kept out of [bench] like [bench-equities] / [bench-torch] so the
