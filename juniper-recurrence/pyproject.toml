@@ -208,10 +208,23 @@ addopts = ["-ra", "-q", "--strict-markers", "--strict-config", "-p", "no:dash", 
 # ``anyio.from_thread.BlockingPortal``); nothing in juniper_recurrence uses the alias. Same
 # message + builtin-category shape as the filter above, for the same DISC-1 reason. Drop it once
 # the resolved starlette no longer imports the alias.
+#
+# Third targeted ignore (2026-12-04): opentelemetry-api 1.46.0 (PyPI 2026-12-04 17:20Z) deprecates
+# the private ``opentelemetry._logs`` module in favor of ``opentelemetry.logs``, with a warning
+# raised at IMPORT, and fastapi 0.165.1's ``fastapi/telemetry/_api.py`` still imports it while
+# ``import fastapi`` runs. So under ``error`` every test module that imports fastapi dies at
+# collection: 13 collection errors on Python 3.12, 3.13 and 3.14 in the first run after 1.46.0
+# shipped (CI -- juniper-recurrence-app, run 47432446240, main at 9a0b9b46). Third-party and
+# transitional: fastapi must move to ``opentelemetry.logs``, and nothing in juniper_recurrence
+# imports ``opentelemetry._logs``. Same message + builtin-category shape as the filters above, for
+# the same DISC-1 reason. It matches this one message only, so ``error`` still fails the suite on
+# every other DeprecationWarning, opentelemetry's included. Drop it once the resolved fastapi no
+# longer imports ``opentelemetry._logs``.
 filterwarnings = [
     "error",
     "ignore:Using `httpx` with `starlette.testclient` is deprecated:Warning",
     "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",
+    "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
 ]
 
 [tool.coverage.run]
