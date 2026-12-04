@@ -5,7 +5,7 @@
 **Author**: Paul Calnon
 **License**: MIT License
 **Version**: 0.8.1
-**Last Updated**: 2026-11-28
+**Last Updated**: 2026-12-04
 
 ---
 
@@ -152,7 +152,7 @@ ages `/tmp` too.
 
 ## Testing
 
-No dedicated on-host conda env carries the app's deps; install the package + test extras into your active env first, then run each package's suite **from its own subdirectory** (each `pyproject.toml` sets `testpaths=["tests"]`):
+The `JuniperRecurrence` conda env (`conf/conda_environment.yaml`) carries the app's deps; in it or any env, install the package + test extras first, then run each package's suite **from its own subdirectory** (each `pyproject.toml` sets `testpaths=["tests"]`):
 
 ```bash
 # Application (needs the observability extra for the /metrics route tests)
@@ -174,7 +174,7 @@ A repo-wide **version-drift** gate (`scripts/check_version_drift.py`, audit CI-0
 
 ### Host environment the experiment launchers actually serve from (operator recipe, plan W0.1)
 
-"No dedicated conda env" above is true of this repo, but it is not what runs. The juniper-ml launchers (`util/experiment_stack.bash`, `util/isolated_stack.bash`) default the recurrence leg to **`JuniperCascor1`**, so that env is the one that serves recurrence on the host — and nothing in the launch path checked its contents until juniper-ml's W0.2 preflight.
+`JuniperRecurrence` (above) is not what runs. The juniper-ml launchers (`util/experiment_stack.bash`, `util/isolated_stack.bash`) default the recurrence leg to **`JuniperCascor1`**, so that env is the one that serves recurrence on the host — and nothing in the launch path checked its contents until juniper-ml's W0.2 preflight.
 On 2026-10-03 it served `juniper-recurrence-model` 0.1.5 (no `derive_full_split`) and `juniper-service-core` 0.5.0 (whose module reports `0.4.0`) under an app pinned `>=0.3.0,<0.4.0` / `>=0.6.0,<0.8.0`; `/v1/health/ready` passed and every `POST /v1/crossval` returned 422 `missing required key 'X_full'` (`juniper-ml/notes/JUNIPER_2026-10-03_JUNIPER-RECURRENCE_EQUITIES-END-TO-END-AUDIT-AND-DEVELOPMENT-PLAN.md`, F-E1).
 
 Repair recipe. Install editable from the **primary checkouts**, never from a worktree (a removed worktree leaves an orphaned `.pth` that `pip show` still reports as installed), with `--no-deps` so nothing else in the env moves, and probe with `-s` so a `~/.local` package cannot mask an env gap:
