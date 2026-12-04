@@ -116,6 +116,26 @@ def test_mlp_via_lmuregressor_end_to_end(tmp_path) -> None:
     assert np.array_equal(before, restored.predict(X))  # full model round-trip via the generic serializer
 
 
+def test_the_model_holds_a_train_constant_feature_through_the_mlp(tmp_path) -> None:
+    """juniper-recurrence#245 through Rung 2b: LMURegressor hands the MLP the mask, and a moved level moves nothing."""
+    rng = np.random.default_rng(31)
+    n, n_steps = 160, 24
+    X = rng.standard_normal((n, n_steps, 3))
+    X[:, :, 1] = 150.0  # a level that never moves over the training windows (a 52-week low with no new low)
+    dt = np.zeros((n, n_steps))
+    dt[:, 1:] = rng.choice([1.0, 1.0, 1.0, 3.0], size=(n, n_steps - 1))
+    y = X[:, -4:, 0].mean(axis=1, keepdims=True) + 0.1 * rng.standard_normal((n, 1))
+    moved = X[:10].copy()
+    moved[:, -3:, 1] = 120.0  # the level moves in the evaluation rows
+    model = LMURegressor(d=8, theta=2.0, readout=MLPReadoutSpec(hidden=8, max_epochs=20, patience=5))
+    model.fit(X, y, dt=dt)
+    std = model._readout._std
+    assert np.isinf(std[8:16]).all() and np.isfinite(np.delete(std, np.s_[8:16])).all()
+    np.testing.assert_array_equal(model.predict(moved, dt=dt[:10]), model.predict(X[:10], dt=dt[:10]))
+    LMUSerializer().save(model, tmp_path / "m")
+    np.testing.assert_array_equal(LMUSerializer().load(tmp_path / "m").predict(moved, dt=dt[:10]), model.predict(moved, dt=dt[:10]))
+
+
 class TestMLPLMUConformance(TrainableModelConformance):
     """Drive the LMU regressor with the **torch MLP readout** through the full ``TrainableModel`` contract.
 

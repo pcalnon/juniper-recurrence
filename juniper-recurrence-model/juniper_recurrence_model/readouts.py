@@ -78,6 +78,13 @@ class Readout(Protocol):
 
         Optional ``M_val``/``extra_val``/``y_val`` give a validation split for early-stopping rungs
         (the closed-form linear/RFF rungs accept and ignore them; the torch MLP rung uses them).
+
+        An implementation may also take the optional keyword ``constant_columns`` (a boolean mask, one
+        entry per column of ``M``, marking memory columns constant on the training fold;
+        juniper-recurrence#245). :class:`~juniper_recurrence_model.model.LMURegressor` passes it only to
+        a ``fit`` that accepts it, so a readout written before it still conforms. The shipped rungs that
+        standardise ``M`` hold the marked columns at their train mean (see :func:`_standardize_fit`); the
+        raw ``ridge=0.0`` linear solve validates it and otherwise ignores it.
         """
         ...
 
@@ -124,11 +131,37 @@ def _ridge_solve(design: np.ndarray, y: np.ndarray, ridge: float) -> np.ndarray:
     return np.linalg.solve(gram + penalty, design.T @ y)
 
 
-def _standardize_fit(M: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Per-column mean/std of ``M`` (train-fold-only). Zero-variance columns get std=1 (no NaN)."""
+def _constant_columns_mask(constant_columns: Any, n_columns: int) -> np.ndarray | None:
+    """Validate the ``constant_columns`` keyword: ``None``, or a boolean mask with one entry per column of ``M``.
+
+    Anything else raises ``ValueError``: cast to bool and broadcast, a length-1 mask or an index list such as
+    ``[2]`` would silently mark EVERY column constant (juniper-recurrence#245).
+    """
+    if constant_columns is None:
+        return None
+    mask = np.asarray(constant_columns)
+    if mask.dtype != bool or mask.shape != (n_columns,):
+        raise ValueError(f"constant_columns must be a boolean mask of shape ({n_columns},), one entry per column of M; got dtype {mask.dtype}, shape {mask.shape}")
+    return mask
+
+
+def _standardize_fit(M: np.ndarray, constant_columns: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Per-column mean/std of ``M`` (train-fold-only). Zero-variance columns get std=1 (no NaN).
+
+    ``constant_columns`` (a boolean mask over the columns, from :class:`LMURegressor`) marks columns whose train
+    spread is too small against their feature's scale to standardise safely; they get std=+inf, so their
+    standardised value is exactly 0 at fit and at predict, whatever the column does later. Such a spread is rounding
+    noise (train std 6.4e-12 .. 1.2e-8 on a level of 28.69 in the juniper-ml LMU equities study's probe) or the
+    decayed trace of a move long before the window's end. Dividing by the rounding noise put eval rows where the
+    feature moved 4e9 to 2e10 sigma out of support (juniper-recurrence#245). The +inf persists in the saved ``std``
+    array, so any version from 0.5.0 loading the saved model predicts the same.
+    """
+    mask = _constant_columns_mask(constant_columns, M.shape[1])
     mean = M.mean(axis=0)
     std = M.std(axis=0)
     std = np.where(std > 0.0, std, 1.0)  # guard: a constant column would otherwise yield 0/0 -> NaN
+    if mask is not None:
+        std = np.where(mask, np.inf, std)
     return mean, std
 
 
@@ -240,6 +273,13 @@ class LinearReadout:
     the bias column are never standardised, and the ``ridge=0.0`` path is untouched (a standardised
     min-norm solve is a different, far worse, solution on that artifact: −8.8e12).
 
+    **Constant columns (juniper-recurrence#245).** A column marked in ``constant_columns`` (the mask
+    :class:`~juniper_recurrence_model.model.LMURegressor` passes: train std at most 1e-8 of its
+    feature's drive scale) gets an infinite std, so its standardised value is exactly 0 at fit and at
+    predict, whatever the column does later. The raw ``ridge=0.0`` solve validates the mask and
+    otherwise ignores it, so it stays exposed: a train-constant feature that moves in evaluation can
+    still move its predictions by orders of magnitude.
+
     Fit diagnostics (W5.9): after a ``ridge="gcv"`` fit :attr:`gcv_at_edge_` and :attr:`null_model_`
     are booleans; after a fixed-``ridge`` fit, and on a readout rebuilt by :meth:`from_state`, they
     are ``None`` (*not determined*). They are not persisted.
@@ -275,20 +315,21 @@ class LinearReadout:
     def _design(self, M: np.ndarray, extra: np.ndarray) -> np.ndarray:
         return _assemble_design(self._block(M), extra)
 
-    def fit(self, M: np.ndarray, extra: np.ndarray, y: np.ndarray, *, M_val: np.ndarray | None = None, extra_val: np.ndarray | None = None, y_val: np.ndarray | None = None, random_seed: int | None = None) -> None:
+    def fit(self, M: np.ndarray, extra: np.ndarray, y: np.ndarray, *, M_val: np.ndarray | None = None, extra_val: np.ndarray | None = None, y_val: np.ndarray | None = None, random_seed: int | None = None, constant_columns: np.ndarray | None = None) -> None:
+        _constant_columns_mask(constant_columns, M.shape[1])  # a malformed mask fails on every path, ridge=0.0 included
         self._mean = self._std = None
         self.gcv_at_edge_ = self.null_model_ = None
         if isinstance(self.ridge, str):
             if self.ridge != "gcv":
                 raise ValueError(f"unknown ridge mode {self.ridge!r}; expected a float or 'gcv'")
-            self._mean, self._std = _standardize_fit(M)  # W5.8 (B): train-fold statistics
+            self._mean, self._std = _standardize_fit(M, constant_columns)  # W5.8 (B): train-fold statistics
             features = np.concatenate([self._block(M), extra], axis=1)  # GCV centres internally; bias recovered separately
             selection = _gcv_select(features, y)
             self._coef, self.ridge = selection.coef, selection.ridge
             self.gcv_at_edge_, self.null_model_ = selection.at_edge, selection.null_model
             return
         if self.ridge > 0.0:
-            self._mean, self._std = _standardize_fit(M)  # W5.8 (B): train-fold statistics
+            self._mean, self._std = _standardize_fit(M, constant_columns)  # W5.8 (B): train-fold statistics
             self._coef = _ridge_solve(self._design(M, extra), y, float(self.ridge))
         else:
             # ridge == 0.0: the raw min-norm solve, byte-identical to the pre-0.5.0 path (never standardised).
@@ -397,10 +438,10 @@ class RFFReadout:
         d_out = self._W.shape[1]
         return np.sqrt(2.0 / d_out) * np.cos(mz @ self._W + self._b)
 
-    def fit(self, M: np.ndarray, extra: np.ndarray, y: np.ndarray, *, M_val: np.ndarray | None = None, extra_val: np.ndarray | None = None, y_val: np.ndarray | None = None, random_seed: int | None = None) -> None:
+    def fit(self, M: np.ndarray, extra: np.ndarray, y: np.ndarray, *, M_val: np.ndarray | None = None, extra_val: np.ndarray | None = None, y_val: np.ndarray | None = None, random_seed: int | None = None, constant_columns: np.ndarray | None = None) -> None:
         rng = np.random.default_rng(random_seed)
         n, p = M.shape
-        self._mean, self._std = _standardize_fit(M)
+        self._mean, self._std = _standardize_fit(M, constant_columns)
         mz = (M - self._mean) / self._std
         gamma = _median_gamma(mz, rng) if self.gamma == "median" else float(self.gamma)
         self.gamma = gamma  # write back the resolved bandwidth (persisted for retraining fidelity)

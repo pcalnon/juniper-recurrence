@@ -9,16 +9,20 @@ conformance suite and the R-Δt-3 / §9.1a Δt guardrails land in PR-2.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 import tempfile
+import types
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
 from juniper_model_core.validation import legal_event_order, validate_metrics, validate_topology
 
-from juniper_recurrence_model import LinearReadoutSpec, LMURegressor, LMUSerializer, VariableStepLMUMemory
-from juniper_recurrence_model.readouts import _GCV_GRID, _ridge_solve
+from juniper_recurrence_model import LinearReadoutSpec, LMURegressor, LMUSerializer, RFFReadoutSpec, VariableStepLMUMemory
+from juniper_recurrence_model.model import _accepts_constant_columns, _constant_memory_columns, _drive_scale
+from juniper_recurrence_model.readouts import _GCV_GRID, LinearReadout, _ridge_solve
 
 
 def _toy_3d(n: int = 32, n_steps: int = 8, n_features: int = 3, seed: int = 0):
@@ -417,6 +421,288 @@ def test_a_null_model_fit_abstains_on_the_target_dt_side_channel_too():
     assert model._readout.null_model_ is True, "this fixture must select the null model, or the assertion below proves nothing"
     far = np.full(120, 1.0e9)  # a horizon far outside the training range
     np.testing.assert_array_equal(model.predict(X, dt=dt, target_dt=far), np.full((120, 1), y.mean(axis=0)))
+
+
+# ----- juniper-recurrence#245: memory columns constant on the training fold -----------------
+
+
+def _unit_spread(n: int = 10) -> np.ndarray:
+    unit = np.random.default_rng(0).normal(size=n)
+    return (unit - unit.mean()) / unit.std()  # population std exactly 1, so ``s * unit`` has std ``s``
+
+
+def test_constant_memory_columns_judges_each_column_against_its_features_scale():
+    """Column (f, k) is constant when its train std is at most 1e-8 of ``scale[f]``, with column ``f·d + k``.
+
+    d = 3 != F = 2 with an asymmetric pattern, so an order-major map (column % F) gives another mask; the 0.97e-6
+    column sits inside the threshold by the population std and outside it by the sample std (ddof=1).
+    """
+    scale = np.array([100.0, 1.0])
+    stds = [0.5e-6, 0.97e-6, 2e-6, 0.5e-8, 2e-8, 2e-8]  # (f0, k0..k2), (f1, k0..k2)
+    block = 7.0 + np.stack([s * _unit_spread() for s in stds], axis=1)
+    assert _constant_memory_columns(block, scale, 3).tolist() == [True, True, False, True, False, False]
+
+
+def test_constant_memory_columns_maps_several_banks_and_skips_a_layout_it_cannot_map():
+    """Two F·d banks side by side (a subclass's memories at two thetas) map bank by bank; any other width marks nothing."""
+    scale = np.array([100.0, 1.0])
+    bank = np.stack([s * _unit_spread() for s in (0.5e-6, 2e-6, 0.5e-8, 2e-8)], axis=1)  # d = 2
+    assert _constant_memory_columns(np.concatenate([bank, bank[:, ::-1]], axis=1), scale, 2).tolist() == [True, False, True, False, True, True, False, False]
+    assert not _constant_memory_columns(np.zeros((10, 6)), scale, 2).any()  # 6 is not a multiple of F·d = 4
+    assert _constant_memory_columns(np.zeros((10, 2)), np.array([0.0]), 2).all()  # a zero feature's exact zeros: 0 <= 0
+
+
+def test_drive_scale_counts_only_the_steps_that_reach_the_memory():
+    """The state read at idx integrates u[k] over dt[k + 1] for k < idx: the readout step's own drive, the steps after
+    it and a step followed by a zero gap never enter, so none of them sets the scale."""
+    X = np.ones((2, 5, 2))
+    X[0, 0, 0] = 100.0  # step 0 enters (over dt[1]): it is feature 0's scale
+    X[0, 2, 1] = -50.0  # followed by a zero gap (dt[0, 3] = 0): never enters
+    X[1, 4, 0] = 1e6  # the readout step's own drive: never enters
+    X[1, 3, 1] = 7.0  # enters over dt[4]
+    dt = np.ones((2, 5))
+    dt[:, 0] = 0.0
+    dt[0, 3] = 0.0
+    np.testing.assert_array_equal(_drive_scale(X, dt, np.array([4, 4])), [100.0, 7.0])
+    np.testing.assert_array_equal(_drive_scale(X, dt, np.array([4, 3])), [100.0, 1.0])  # window 1 read at step 3
+    np.testing.assert_array_equal(_drive_scale(X, None, np.array([4, 4])), [100.0, 50.0])  # unit spacing: every k < idx enters
+
+
+def _constant_feature_fold(n: int = 160, n_steps: int = 24, seed: int = 31):
+    """Feature 1 is a level that never moves over the training windows (a 52-week low with no new low).
+
+    theta = 2 is far below each window's span, so its memory columns vary across windows only by rounding
+    (train std about 1e-14 of the level); feature 0 carries the signal.
+    """
+    rng = np.random.default_rng(seed)
+    X = np.empty((n, n_steps, 3))
+    X[:, :, 0] = rng.normal(size=(n, n_steps))
+    X[:, :, 1] = 150.0
+    X[:, :, 2] = rng.normal(size=(n, n_steps))
+    dt = np.zeros((n, n_steps))
+    dt[:, 1:] = rng.choice([1.0, 1.0, 1.0, 3.0], size=(n, n_steps - 1))
+    y = X[:, -4:, 0].mean(axis=1, keepdims=True) + 0.1 * rng.normal(size=(n, 1))
+    moved = X[:10].copy()
+    moved[:, -3:, 1] = 120.0  # the level moves in the evaluation rows
+    return X, dt, y, moved
+
+
+class _PreGuardLinearReadout(LinearReadout):
+    """A readout written against the protocol before juniper-recurrence#245: its ``fit`` takes no ``constant_columns``."""
+
+    def fit(self, M, extra, y, *, M_val=None, extra_val=None, y_val=None, random_seed=None):  # noqa: N803 - the protocol's own names
+        super().fit(M, extra, y, M_val=M_val, extra_val=extra_val, y_val=y_val, random_seed=random_seed)
+
+
+@dataclasses.dataclass(frozen=True)
+class _PreGuardSpec:
+    ridge: Any = "gcv"
+    kind: ClassVar[str] = "linear"
+
+    def make(self) -> _PreGuardLinearReadout:
+        return _PreGuardLinearReadout(ridge=self.ridge)
+
+
+class _MaskDroppingLinearReadout(LinearReadout):
+    """Takes ``constant_columns`` (through ``**kwargs``) and drops it: accepting the mask is not holding the columns."""
+
+    def fit(self, M, extra, y, **kwargs):  # noqa: N803 - the protocol's own names
+        kwargs.pop("constant_columns", None)
+        super().fit(M, extra, y, **kwargs)
+
+
+@dataclasses.dataclass(frozen=True)
+class _MaskDroppingSpec:
+    ridge: Any = "gcv"
+    kind: ClassVar[str] = "linear"
+
+    def make(self) -> _MaskDroppingLinearReadout:
+        return _MaskDroppingLinearReadout(ridge=self.ridge)
+
+
+def test_a_feature_constant_on_the_training_fold_cannot_move_predictions(tmp_path, caplog):
+    """The study's C.3 mechanism 1, end to end: a train-constant level that moves in eval leaves predictions alone."""
+    X, dt, y, moved = _constant_feature_fold()
+    unguarded = LMURegressor(d=8, theta=2.0, readout=_PreGuardSpec())
+    unguarded.fit(X, y, dt=dt)  # an old-style readout is fitted, unguarded, not broken
+    assert np.max(np.abs(unguarded.predict(moved, dt=dt[:10]) - unguarded.predict(X[:10], dt=dt[:10]))) > 1e6, "the fixture must be the dangerous shape, or the assertions below prove nothing"
+    model = LMURegressor(d=8, theta=2.0, ridge="gcv")
+    with caplog.at_level("INFO", logger="juniper_recurrence_model.model"):
+        model.fit(X, y, dt=dt)
+    assert "8 of 24 memory column(s) are constant on the training fold" in caplog.text
+    assert model._readout.null_model_ is False
+    assert np.isinf(model._readout._std[8:16]).all() and np.isfinite(np.delete(model._readout._std, np.s_[8:16])).all()
+    np.testing.assert_array_equal(model.predict(moved, dt=dt[:10]), model.predict(X[:10], dt=dt[:10]))
+    LMUSerializer().save(model, tmp_path / "m")
+    restored = LMUSerializer().load(tmp_path / "m")
+    np.testing.assert_array_equal(restored.predict(moved, dt=dt[:10]), model.predict(moved, dt=dt[:10]))
+
+
+class _OpaqueCallable:
+    """A callable whose signature ``inspect`` cannot read."""
+
+    __signature__ = "not a signature"
+
+    def __call__(self, *args: Any, **kwargs: Any) -> None: ...
+
+
+class _ForwardingReadout:
+    def fit(self, M, extra, y, **kwargs):  # noqa: N803 - the protocol's own names; forwards whatever it is given
+        ...
+
+
+def test_only_a_readout_whose_fit_takes_the_mask_is_given_it():
+    assert _accepts_constant_columns(LinearReadout()) is True
+    assert _accepts_constant_columns(_PreGuardLinearReadout()) is False
+    assert _accepts_constant_columns(_ForwardingReadout()) is True
+    assert _accepts_constant_columns(types.SimpleNamespace(fit=_OpaqueCallable())) is False
+
+
+class _TwoBankLMU(LMURegressor):
+    """A subclass whose memory block is two F·d banks side by side, at theta and 3·theta (the juniper-ml LMU equities
+    study harness's ``theta_multipliers`` builds its block this way)."""
+
+    def _memory_block(self, X, dt, readout_mask, seq_lengths):  # noqa: N803 - the parent's own names
+        X = np.asarray(X, dtype=float)
+        n, n_steps, n_features = X.shape
+        if dt is None:
+            dt = np.zeros((n, n_steps))
+            dt[:, 1:] = 1.0
+        wide = VariableStepLMUMemory(self.d, 3.0 * self.theta).rollout_batch(X, dt)
+        second = wide[np.arange(n), self._readout_index(n, n_steps, readout_mask, seq_lengths)].reshape(n, n_features * self.d)
+        return np.concatenate([super()._memory_block(X, dt, readout_mask, seq_lengths), second], axis=1)
+
+
+def test_a_subclass_that_concatenates_memories_is_guarded_bank_by_bank():
+    X, dt, y, moved = _constant_feature_fold()
+    model = _TwoBankLMU(d=8, theta=2.0, ridge="gcv")
+    model.fit(X, y, dt=dt)
+    held = np.zeros(48, dtype=bool)
+    held[8:16] = held[32:40] = True  # feature 1's columns in each bank
+    assert (np.isinf(model._readout._std) == held).all()
+    np.testing.assert_array_equal(model.predict(moved, dt=dt[:10]), model.predict(X[:10], dt=dt[:10]))
+
+
+@pytest.mark.parametrize("padding", ["seq_lengths", "zero_gaps_only", "readout_mask"])
+def test_a_padded_sentinel_never_sets_a_features_scale(padding):
+    """Steps past the readout step never reach the state it reads, so they may hold any value: the fit equals the
+    zero-padded fit. Padding marked by zero gaps alone is never integrated; padding past ``seq_lengths`` or after the
+    last ``readout_mask`` step keeps positive gaps here, so only the readout index keeps it out of the scale."""
+    rng = np.random.default_rng(4)
+    n, n_steps, used = 120, 20, 14
+    X = rng.normal(size=(n, n_steps, 2)) * 1e-3 + 1.0  # feature 1 moves by about 1e-3 of its level, and drives y
+    X[:, :, 0] = rng.normal(size=(n, n_steps))
+    dt = np.zeros((n, n_steps))
+    dt[:, 1 : used if padding == "zero_gaps_only" else n_steps] = 1.0
+    y = X[:, 10:13, 1].mean(axis=1, keepdims=True) * 1000.0 + 0.01 * rng.normal(size=(n, 1))
+    mask = np.zeros((n, n_steps), dtype=bool)
+    mask[:, :used] = True
+    timing = {"dt": dt, **({"seq_lengths": np.full(n, used)} if padding == "seq_lengths" else {}), **({"readout_mask": mask} if padding == "readout_mask" else {})}
+    fits = []
+    for pad in (0.0, -9.0e5):
+        padded = X.copy()
+        padded[:, used:, :] = pad
+        model = LMURegressor(d=4, theta=4.0, ridge="gcv")
+        model.fit(padded, y, **timing)
+        fits.append(model)
+    assert np.isfinite(fits[1]._readout._std).all(), "the sentinel set feature 1's scale and flagged its columns"
+    np.testing.assert_array_equal(fits[1]._readout.coef, fits[0]._readout.coef)
+    assert fits[1].metrics()["r2"] > 0.9
+
+
+def test_the_rff_rung_is_guarded_through_the_model():
+    X, dt, y, moved = _constant_feature_fold()
+    model = LMURegressor(d=8, theta=2.0, readout=RFFReadoutSpec(n_features_out=32))
+    model.fit(X, y, dt=dt)
+    assert np.isinf(model._readout._std[8:16]).all() and np.isfinite(np.delete(model._readout._std, np.s_[8:16])).all()
+    np.testing.assert_array_equal(model.predict(moved, dt=dt[:10]), model.predict(X[:10], dt=dt[:10]))
+
+
+def test_the_mask_comes_from_the_training_block_even_with_a_validation_split():
+    X, dt, y, _ = _constant_feature_fold()
+    X_val, _, y_val, _ = _constant_feature_fold(seed=32)
+    X_val[:, :, 1] = np.random.default_rng(5).normal(150.0, 10.0, size=X_val[:, :, 1].shape)  # the level moves in val
+    model = LMURegressor(d=8, theta=2.0, ridge="gcv")
+    model.fit(X, y, dt=dt, X_val=X_val, y_val=y_val)
+    assert np.isinf(model._readout._std[8:16]).all()
+
+
+@pytest.mark.parametrize(
+    ("model_kw", "outcome"),
+    [
+        ({"ridge": "gcv"}, "; held at their train mean"),
+        ({}, "; NOT held: the ridge=0.0 solve does not standardise"),
+        ({"readout": _PreGuardSpec()}, "; NOT held: readout _PreGuardLinearReadout takes no constant_columns"),
+        ({"readout": RFFReadoutSpec(n_features_out=16)}, "; held at their train mean"),
+        ({"readout": _MaskDroppingSpec()}, "; NOT shown held: readout _MaskDroppingLinearReadout took constant_columns but reports no infinite std for them"),
+    ],
+    ids=["gcv", "ridge-zero", "pre-guard-readout", "rff", "mask-dropping-readout"],
+)
+def test_the_info_line_says_whether_the_constant_columns_are_held(model_kw, outcome, caplog):
+    X, dt, y, _ = _constant_feature_fold()
+    with caplog.at_level("INFO", logger="juniper_recurrence_model.model"):
+        LMURegressor(d=8, theta=2.0, **model_kw).fit(X, y, dt=dt)
+    lines = [r.getMessage() for r in caplog.records if "memory column(s) are constant" in r.getMessage()]
+    assert len(lines) == 1 and lines[0].startswith("LMU readout: 8 of 24 memory column(s)") and lines[0].endswith(outcome)
+
+
+@pytest.mark.parametrize(("d", "ridge", "warns"), [(18, "gcv", True), (17, "gcv", False), (18, 0.0, False)])
+def test_fit_warns_that_the_guard_can_miss_constant_columns_above_d_17(d, ridge, warns, caplog):
+    X, dt, y, _ = _constant_feature_fold(n=40, n_steps=12)
+    with caplog.at_level("WARNING", logger="juniper_recurrence_model.model"):
+        LMURegressor(d=d, theta=2.0, ridge=ridge).fit(X, y, dt=dt)
+    assert any("the constant-column guard (juniper-recurrence#245) can miss" in r.getMessage() and r.levelname == "WARNING" for r in caplog.records) is warns
+
+
+class _AppendLastLMU(LMURegressor):
+    """Appends each feature's last observed value: F·d + F columns, a layout the guard cannot map."""
+
+    def _memory_block(self, X, dt, readout_mask, seq_lengths):  # noqa: N803 - the parent's own names
+        X = np.asarray(X, dtype=float)
+        n, n_steps, _ = X.shape
+        idx = self._readout_index(n, n_steps, readout_mask, seq_lengths)
+        return np.concatenate([super()._memory_block(X, dt, readout_mask, seq_lengths), X[np.arange(n), idx]], axis=1)
+
+
+def test_a_block_the_guard_cannot_map_is_reported(caplog):
+    X, dt, y, _ = _constant_feature_fold(n=40, n_steps=12)
+    with caplog.at_level("INFO", logger="juniper_recurrence_model.model"):
+        _AppendLastLMU(d=4, theta=2.0, ridge="gcv").fit(X, y, dt=dt)
+    assert "the constant-column guard (juniper-recurrence#245) is off" in caplog.text
+
+
+def test_fit_accepts_one_seq_length_for_every_window_as_before():
+    """``_memory_block`` broadcasts a scalar ``seq_lengths``, so the guard's drive scale must too (it raised IndexError)."""
+    X, dt, y, _ = _constant_feature_fold(n=40, n_steps=12)
+    for ridge in (0.0, "gcv"):
+        one = LMURegressor(d=4, theta=2.0, ridge=ridge)
+        one.fit(X, y, dt=dt, seq_lengths=10)
+        each = LMURegressor(d=4, theta=2.0, ridge=ridge)
+        each.fit(X, y, dt=dt, seq_lengths=np.full(40, 10))
+        np.testing.assert_array_equal(one._readout.coef, each._readout.coef)
+
+
+def test_fit_warns_above_d_17_even_when_no_column_is_caught(caplog):
+    """At d > 17 the guard can miss every constant column, so the WARNING cannot wait for one to be caught; RFF, which
+    has no ``standardized`` attribute, standardises and is warned for too."""
+    X, dt, y, _ = _constant_feature_fold(n=40, n_steps=12)
+    X[:, :, 1] = np.random.default_rng(6).normal(size=X[:, :, 1].shape)  # no feature is constant
+    for model in (LMURegressor(d=18, theta=2.0, ridge="gcv"), LMURegressor(d=18, theta=2.0, readout=RFFReadoutSpec(n_features_out=16))):
+        caplog.clear()
+        with caplog.at_level("INFO", logger="juniper_recurrence_model.model"):
+            model.fit(X, y, dt=dt)
+        assert not any("constant on the training fold" in r.getMessage() for r in caplog.records)
+        assert any("can miss constant memory columns" in r.getMessage() and r.levelname == "WARNING" for r in caplog.records)
+
+
+def test_the_ridge_zero_model_ignores_the_constant_column_guard():
+    """``ridge=0.0`` stays the raw lstsq solve, byte for byte, with a train-constant feature present."""
+    X, dt, y, _ = _constant_feature_fold()
+    model = LMURegressor(d=8, theta=2.0)
+    model.fit(X, y, dt=dt)
+    block = model._memory_block(np.asarray(X, dtype=float), dt, None, None)
+    expected, *_ = np.linalg.lstsq(np.concatenate([block, np.ones((X.shape[0], 1))], axis=1), y, rcond=None)
+    assert np.array_equal(model._readout.coef, expected)
 
 
 def test_model_ridge_zero_default_is_byte_identical_to_the_raw_lstsq_solve():

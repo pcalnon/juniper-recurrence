@@ -121,6 +121,17 @@ selected penalty sits at the grid's edge or the GCV optimum is the intercept-onl
 then returns the intercept-only fit, predicting the train mean, rather than extrapolate); either
 condition also logs a WARNING.
 
+Every rung that standardises the memory block (linear with a non-zero `ridge`, RFF, MLP) holds a
+memory column at its train mean when its train spread is at most 1e-8 of its feature's drive scale:
+the largest magnitude of that feature's drive over the steps that reach the memory state read out
+(juniper-recurrence#245). Such a spread is tiny against the feature's scale (rounding noise, or the
+decayed trace of a move long before the window's end), and standardising by it would put an
+evaluation row where the feature moves billions of sigma out of support. `ridge=0.0` is unchanged and
+stays exposed: a train-constant feature that moves in evaluation can still move its predictions by
+orders of magnitude. `fit` logs the count at INFO and says whether the columns were held. Above d 17
+the eigendecomposition route's rounding reaches the threshold, so the guard can miss constant columns,
+and `fit` logs a WARNING (juniper-recurrence#248).
+
 ## Verified behaviour
 
 | Check | Result |
