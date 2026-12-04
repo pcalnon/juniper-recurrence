@@ -18,7 +18,7 @@ import pytest
 from juniper_model_core.validation import legal_event_order, validate_metrics, validate_topology
 
 from juniper_recurrence_model import LinearReadoutSpec, LMURegressor, LMUSerializer, VariableStepLMUMemory
-from juniper_recurrence_model.readouts import _ridge_solve
+from juniper_recurrence_model.readouts import _GCV_GRID, _ridge_solve
 
 
 def _toy_3d(n: int = 32, n_steps: int = 8, n_features: int = 3, seed: int = 0):
@@ -381,6 +381,42 @@ def test_gcv_ridge_selects_persists_and_roundtrips():
         restored = serializer.load(path)
     assert np.array_equal(before, restored.predict(X, dt=dt))  # lossless
     assert restored.ridge == model.ridge  # selected λ persisted for retraining fidelity
+
+
+def test_a_null_model_gcv_fit_abstains_through_the_roundtrip(tmp_path):
+    """juniper-recurrence#246: a null-model fit predicts the train mean, before and after save -> load.
+
+    ``model.ridge`` keeps the best grid point (the ceiling: the λ → ∞ limit has no finite value), so
+    it is the persisted coefficients, not the persisted penalty, that carry the abstention.
+    """
+    X, dt, _ = _toy_3d(n=120, n_steps=6, n_features=2, seed=24)
+    y = np.random.default_rng(24).normal(size=(120, 1))
+    model = LMURegressor(d=8, theta=5.0, ridge="gcv")
+    model.fit(X, y, dt=dt)
+    assert model._readout.null_model_ is True, "this fixture must select the null model, or the assertions below prove nothing"
+    assert model.ridge == float(_GCV_GRID[-1])
+    expected = np.full((120, 1), y.mean(axis=0))
+    np.testing.assert_array_equal(model.predict(X, dt=dt), expected)
+    LMUSerializer().save(model, tmp_path / "m")
+    restored = LMUSerializer().load(tmp_path / "m")
+    np.testing.assert_array_equal(restored.predict(X, dt=dt), expected)
+    assert restored.ridge == model.ridge
+
+
+def test_a_null_model_fit_abstains_on_the_target_dt_side_channel_too():
+    """The ``extra`` (target_dt) weights are zeroed with the memory block's: no target_dt moves the prediction."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(120, 6, 2))
+    dt = np.zeros((120, 6))
+    dt[:, 1:] = rng.integers(1, 4, size=(120, 5)).astype(float)
+    rng = np.random.default_rng(1000)
+    y = rng.normal(size=(120, 1))
+    target_dt = rng.integers(1, 6, size=120).astype(float)
+    model = LMURegressor(d=8, theta=5.0, ridge="gcv")
+    model.fit(X, y, dt=dt, target_dt=target_dt)
+    assert model._readout.null_model_ is True, "this fixture must select the null model, or the assertion below proves nothing"
+    far = np.full(120, 1.0e9)  # a horizon far outside the training range
+    np.testing.assert_array_equal(model.predict(X, dt=dt, target_dt=far), np.full((120, 1), y.mean(axis=0)))
 
 
 def test_model_ridge_zero_default_is_byte_identical_to_the_raw_lstsq_solve():

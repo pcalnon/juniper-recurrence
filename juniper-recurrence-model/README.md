@@ -117,8 +117,9 @@ save/load). On the synthetic `delay_product` capacity benchmark the RFF readout 
 over the linear readout; on the efficient-market equities target the spread is ≈0 (juniper-ml DP-3
 findings). Default to `linear` + `ridge="gcv"`; reach for `rff` / `mlp` when the target has genuine
 nonlinear structure. After a `"gcv"` fit the readout's `gcv_at_edge_` / `null_model_` say whether the
-selected penalty sits at the grid's edge or the GCV optimum is the intercept-only model (the fit
-abstains at the grid ceiling rather than extrapolate); either condition also logs a WARNING.
+selected penalty sits at the grid's edge or the GCV optimum is the intercept-only model (the readout
+then returns the intercept-only fit, predicting the train mean, rather than extrapolate); either
+condition also logs a WARNING.
 
 ## Verified behaviour
 

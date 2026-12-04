@@ -79,7 +79,8 @@ class LMURegressor(TrainableModel):
         block. A positive float is the regularised normal-equation solve. ``"gcv"`` selects the
         penalty by closed-form generalised cross-validation at ``fit`` (the selected λ is written
         back to ``self.ridge``; the fitted readout's ``gcv_at_edge_`` / ``null_model_`` say whether
-        the selection sits at the grid edge or abstains as the null model). Since 0.5.0 every
+        the selection sits at the grid edge or abstains as the null model, whose fit is the
+        intercept-only model while ``self.ridge`` keeps the best grid point). Since 0.5.0 every
         non-zero ``ridge`` standardises the memory block with the train-fold statistics before the
         solve (plan W5.8 (B)); the ``0.0`` path is untouched. Ignored when an explicit ``readout``
         spec is supplied.
@@ -210,7 +211,9 @@ class LMURegressor(TrainableModel):
         self._readout.fit(memory_block, side_channel, y, M_val=val_block, extra_val=val_side, y_val=y_val_arr, random_seed=self.random_seed)
         if self._readout.kind == "linear":
             # Propagate a GCV-selected λ (or the fixed penalty) to the envelope so meta["ridge"]
-            # records it for retraining fidelity (the lossless test can't catch its omission).
+            # records it (the lossless test can't catch its omission). After a null-model selection it is
+            # the best grid point while the fit is the intercept-only model, so a refit at that fixed λ
+            # does not reproduce the fit (juniper-recurrence#246; see readouts._GCVSelection).
             self.ridge = self._readout.ridge
         self._metrics = _regression_metrics(y, self._readout.predict(memory_block, side_channel))
         # Validation metrics (advisory, surfaced on the training events) plus the readout's epoch /

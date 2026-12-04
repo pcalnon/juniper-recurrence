@@ -10,6 +10,26 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ### Fixed
 
+- **When GCV selects the null model, the readout now returns the intercept-only fit** (juniper-recurrence#246; R2
+  of juniper-ml's `notes/JUNIPER_2026-12-01_JUNIPER-RECURRENCE_LMU-EQUITIES-SKILL-STUDY.md`). `_gcv_select` reported
+  `null_model: true` when the intercept-only fit beat every grid point, yet still returned the fit at the best grid
+  point, which "abstains" only while the features stay bounded. On the study's equities data one fold scored r²
+  −3.9e13 at λ = 1,000 against −0.00017 for the intercept-only fit.
+  - The returned coefficients are now every feature weight 0 and the bias at the train mean. This covers the
+    `ridge="gcv"` linear and RFF readouts, which both select through `_gcv_select`. `ridge` still names the best grid
+    point, and `null_model_` / `gcv_at_edge_` are unchanged.
+  - A model saved after a null-model fit therefore persists that grid point. Loading it and refitting at the
+    persisted `ridge` gives the grid point's fit, not the abstention; refit with `ridge="gcv"` to reproduce it. The
+    saved model itself keeps abstaining, because its coefficients are persisted.
+  - The decision is joint over the output columns, as the selection always was: with a multi-column target every
+    column abstains together, a well-fitted one included.
+  - Measured on the study's 12 development datasets, through the service path with this change: every fold r² of
+    all 240 linear / `gcv` tasks (the d and theta axes) is bit-identical to the study's `null_abstain` prototype.
+    Mean cv_r2 moves from −6.5e11 to −0.346 at theta 21, from −434 to −3.48 at d 3 and from −348 to −1.71 at d 6.
+  - Two tests fitted the RFF readout to a pure-noise target and checked that different seeds give different
+    predictions. Both seeds now abstain to the same mean. `test_rff_deterministic_from_seed` now uses a target with
+    signal, and `test_rff_readout_differs_across_seeds` uses a fixed `ridge=1.0`.
+
 - **The TestPyPI import smoke installs the package's own runtime ranges.** `publish-recurrence-model.yml`
   installed `juniper-model-core>=0.1.0,<0.2.0` for the smoke while `dependencies` requires `>=0.2.0,<0.4.0`, so
   every publish since the floor rose to 0.2.0 smoked the wheel against a model-core its own metadata excludes.

@@ -139,7 +139,12 @@ class _GCVSelection:
     ``gcv_best`` is the GCV value at ``ridge``; ``gcv_null`` is the GCV of the intercept-only fit
     (the λ → ∞ limit, ``n·‖yc‖² / (n − 1)²``). ``at_edge`` says the selected λ is the grid's floor or
     ceiling; ``null_model`` says the intercept-only fit beats every grid point, so the true optimum
-    lies beyond the ceiling and the returned fit — at the ceiling — is an abstention.
+    lies beyond the grid and ``coef`` IS the intercept-only fit — every feature weight 0, the bias the
+    train mean of ``y``: an abstention. ``ridge`` then still names the best grid point (the λ → ∞
+    limit has no finite value to persist or report), so a refit with that fixed λ gives the grid
+    point's fit, not this one: only ``ridge="gcv"`` reproduces it. With several output columns the
+    selection is joint (one λ and one null-model decision over the summed residuals of every
+    column), so every column abstains together, a well-fitted one included.
     """
 
     coef: np.ndarray
@@ -163,11 +168,17 @@ def _gcv_select(features: np.ndarray, y: np.ndarray) -> _GCVSelection:
     **W5.9 — the grid's edges are reported, not moved.** As λ → ∞ every shrinkage factor → 1, so
     ``RSS → ‖yc‖²`` and ``tr H → 0``: the intercept-only (null-model) GCV is ``n·‖yc‖² / (n − 1)²``,
     the one point off the grid that is free to evaluate. When it is below the best grid value the
-    optimum lies beyond the ceiling and the fit returned — at the ceiling λ — abstains (train r² ≈ 0);
-    when the selected λ is the grid's floor or ceiling the optimum may lie off the grid either way.
-    Both are logged at WARNING and returned as ``at_edge`` / ``null_model`` so the fitted readout,
-    and through it the service response (W5.10), can say so. On the equities artifact of the W5.1
-    note every raw linear fold and three of five RFF folds select the null model.
+    optimum lies beyond the grid and the intercept-only fit is returned (train r² 0); when the
+    selected λ is the grid's floor or ceiling the optimum may lie off the grid either way. Both are
+    logged at WARNING and returned as ``at_edge`` / ``null_model`` so the fitted readout, and through
+    it the service response (W5.10), can say so. On the equities artifact of the W5.1 note every raw
+    linear fold and three of five RFF folds select the null model.
+
+    **The null model abstains (juniper-recurrence#246).** Through 0.6.0 a null-model selection still
+    returned the fit at the best grid point (the ceiling, in every case measured), which "abstains"
+    only while the features stay bounded. They do not always: one standardised equities fold scored
+    r² −3.9e13 at λ = 1,000 against −0.00017 for the intercept-only fit (juniper-ml
+    ``notes/JUNIPER_2026-12-01_JUNIPER-RECURRENCE_LMU-EQUITIES-SKILL-STUDY.md`` C.3, E.1).
     """
     n = features.shape[0]
     feat_mean = features.mean(axis=0)
@@ -199,7 +210,9 @@ def _gcv_select(features: np.ndarray, y: np.ndarray) -> _GCVSelection:
     at_edge = best_lam == float(_GCV_GRID[0]) or best_lam == float(_GCV_GRID[-1])
     null_model = bool(gcv_null < best_gcv)
     if null_model:
-        logger.warning("GCV: the intercept-only model (GCV %.6g) beats every grid point (best %.6g at lambda=%.6g); the optimum lies beyond the grid ceiling %.6g and the fit abstains at the ceiling", gcv_null, best_gcv, best_lam, float(_GCV_GRID[-1]))
+        # The intercept-only fit, in the same [features | 1] layout: no feature weight, the bias the train mean.
+        coef = np.concatenate([np.zeros_like(coef_feat), y_mean[None, :]], axis=0)
+        logger.warning("GCV: the intercept-only model (GCV %.6g) beats every grid point (best %.6g at lambda=%.6g; grid ceiling %.6g); the optimum lies beyond the grid, so the intercept-only fit is returned (an abstention)", gcv_null, best_gcv, best_lam, float(_GCV_GRID[-1]))
     elif at_edge:
         logger.warning("GCV selected lambda=%.6g at the edge of the grid [%.6g, %.6g]; the optimum may lie off the grid", best_lam, float(_GCV_GRID[0]), float(_GCV_GRID[-1]))
     return _GCVSelection(coef=coef, ridge=best_lam, gcv_best=float(best_gcv), gcv_null=float(gcv_null), at_edge=bool(at_edge), null_model=null_model)
@@ -212,15 +225,18 @@ class LinearReadout:
     conformance baseline the bench ratifies, byte-identical to the pre-DP-3 model. ``ridge>0.0`` is
     the regularised normal-equation solve (the bias column is never penalised); ``ridge="gcv"``
     selects the penalty by closed-form generalised cross-validation at ``fit`` and writes the
-    selected λ back to :attr:`ridge` (so it is persisted for retraining fidelity).
+    selected λ back to :attr:`ridge` (so it is persisted for retraining fidelity; after a null-model
+    selection it is the best grid point while the fit is the intercept-only model, which a refit
+    with that fixed λ does not reproduce: see :class:`_GCVSelection`).
 
     **Standardisation (0.5.0, plan W5.8 (B)).** Whenever ``ridge != 0.0`` the memory block ``M`` is
     standardised per column with the **train-fold** mean / std (:func:`_standardize_fit`, the same
     statistics the RFF rung uses) before the solve, and the fitted statistics are applied again at
     ``predict``. A single penalty cannot be right for columns whose scales differ by orders of
     magnitude — on the W5.1 equities artifact GCV on the raw block scores −247 and standardisation
-    with a fixed ``ridge=1.0`` −192, while the two together score −0.195 (a null-model abstention,
-    reported through :attr:`gcv_at_edge_` / :attr:`null_model_`). The ``extra`` side-channel and
+    with a fixed ``ridge=1.0`` −192, while the two together score −0.195 (GCV selects the null model,
+    reported through :attr:`gcv_at_edge_` / :attr:`null_model_`; measured before juniper-recurrence#246,
+    when that selection still returned the ceiling's fit). The ``extra`` side-channel and
     the bias column are never standardised, and the ``ridge=0.0`` path is untouched (a standardised
     min-norm solve is a different, far worse, solution on that artifact: −8.8e12).
 

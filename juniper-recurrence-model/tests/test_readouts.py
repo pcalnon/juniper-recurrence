@@ -129,7 +129,65 @@ def test_gcv_select_reports_the_null_model_and_the_ceiling_on_pure_noise(caplog)
     n = M.shape[0]
     yc = y - y.mean(axis=0)
     assert selection.gcv_null == pytest.approx(n * float(np.sum(yc**2)) / (n - 1.0) ** 2)
-    assert "intercept-only model" in caplog.text and "abstains at the ceiling" in caplog.text
+    assert "intercept-only model" in caplog.text and "the intercept-only fit is returned" in caplog.text
+
+
+def test_gcv_select_returns_the_intercept_only_fit_for_the_null_model():
+    """juniper-recurrence#246: a null-model selection IS the intercept-only fit, not the ceiling's fit."""
+    M, extra, y = _noise_block()
+    selection = _gcv_select(np.concatenate([M, extra], axis=1), y)
+    assert selection.null_model is True
+    assert selection.coef.shape == (M.shape[1] + 1, 1)
+    assert np.all(selection.coef[:-1] == 0.0), "every feature weight must be exactly 0"
+    np.testing.assert_array_equal(selection.coef[-1], y.mean(axis=0))
+
+
+def test_gcv_select_keeps_the_fitted_weights_when_a_grid_point_wins():
+    M, extra, rng = _block(n=200, p=16, k=1, seed=3)
+    design = np.concatenate([M, extra, np.ones((200, 1))], axis=1)
+    y = design @ rng.normal(size=(design.shape[1], 1)) + 0.1 * rng.normal(size=(200, 1))
+    selection = _gcv_select(np.concatenate([M, extra], axis=1), y)
+    assert selection.null_model is False
+    assert np.count_nonzero(selection.coef[:-1]) == selection.coef.shape[0] - 1
+
+
+def test_a_multi_output_null_model_abstains_to_each_columns_own_mean():
+    """The null decision is joint across output columns; the bias is each column's OWN train mean."""
+    rng = np.random.default_rng(0)
+    M = rng.normal(size=(150, 6))
+    y = np.concatenate([3.0 + rng.normal(size=(150, 1)), -7.0 + 5.0 * rng.normal(size=(150, 1))], axis=1)
+    selection = _gcv_select(M, y)
+    assert selection.null_model is True
+    assert selection.coef.shape == (M.shape[1] + 1, 2)
+    assert np.all(selection.coef[:-1] == 0.0)
+    np.testing.assert_array_equal(selection.coef[-1], y.mean(axis=0))
+
+
+def test_a_ceiling_selection_that_beats_the_null_model_keeps_its_weights():
+    """At the ceiling but NOT the null model (GCV 1.14074 < null 1.14104): the fit is the ceiling's, not an abstention."""
+    rng = np.random.default_rng(9)
+    M = rng.normal(size=(200, 8))
+    y = 0.03 * M.sum(axis=1, keepdims=True) + rng.normal(size=(200, 1))
+    selection = _gcv_select(M, y)
+    assert selection.ridge == float(_GCV_GRID[-1]) and selection.at_edge is True and selection.null_model is False
+    assert np.count_nonzero(selection.coef[:-1]) == M.shape[1]
+
+
+def test_a_null_model_linear_fit_predicts_the_train_mean_even_far_out_of_support():
+    """The C.3 shape: an eval row far outside the training fold's range.
+
+    At the ceiling (λ = 1,000) the old fit kept small non-zero weights, and a standardised eval
+    value of millions of sigma turned them into a prediction of any size: one equities fold scored
+    r² −3.9e13 there. The intercept-only fit cannot move.
+    """
+    M, extra, y = _noise_block()
+    ro = LinearReadout(ridge="gcv")
+    ro.fit(M, extra, y)
+    assert ro.null_model_ is True
+    far = M[:5].copy()
+    far[:, 0] = M[:, 0].mean() + 1e6 * M[:, 0].std()
+    np.testing.assert_array_equal(ro.predict(far, np.empty((5, 0))), np.full((5, 1), y.mean(axis=0)))
+    np.testing.assert_array_equal(ro.predict(M, extra), np.full((M.shape[0], 1), y.mean(axis=0)))
 
 
 def test_gcv_select_interior_optimum_sets_no_flags_and_logs_nothing(caplog):
@@ -199,6 +257,15 @@ def test_rff_gcv_fit_exposes_the_w5_9_flags_and_a_fixed_ridge_does_not():
     fixed = RFFReadout(n_features_out=32, ridge=1.0)
     fixed.fit(M, extra, y, random_seed=0)
     assert fixed.gcv_at_edge_ is None and fixed.null_model_ is None
+
+
+def test_a_null_model_rff_fit_predicts_the_train_mean():
+    """The RFF rung selects through the same ``_gcv_select``, so its null model abstains too (juniper-recurrence#246)."""
+    M, extra, y = _noise_block(seed=1, p=6)
+    ro = RFFReadout(n_features_out=32, ridge="gcv")
+    ro.fit(M, extra, y, random_seed=0)
+    assert ro.null_model_ is True, "this fixture must select the null model, or the assertion below proves nothing"
+    np.testing.assert_array_equal(ro.predict(M, extra), np.full((M.shape[0], 1), y.mean(axis=0)))
 
 
 # --- W5.8 (B): the linear rung standardises the memory block on the train fold when ridge != 0 ---
@@ -390,15 +457,19 @@ def test_rff_handles_zero_variance_column():
 
 def test_rff_deterministic_from_seed():
     M, extra, rng = _block(n=80, p=10, k=1, seed=20)
-    y = rng.normal(size=(80, 1))
+    # A target with signal: on pure noise GCV selects the null model, and every seed then abstains to the same
+    # train mean (juniper-recurrence#246), so the seed could not show in the predictions.
+    y = np.sin(M[:, :1]) + 0.1 * rng.normal(size=(80, 1))
     a = RFFReadout(n_features_out=48)
     a.fit(M, extra, y, random_seed=7)
     b = RFFReadout(n_features_out=48)
     b.fit(M, extra, y, random_seed=7)
     c = RFFReadout(n_features_out=48)
     c.fit(M, extra, y, random_seed=8)
+    assert a.null_model_ is False and c.null_model_ is False
     assert np.array_equal(a.predict(M, extra), b.predict(M, extra))  # same seed -> identical (cross-fold safe)
-    assert not np.array_equal(a.predict(M, extra), c.predict(M, extra))  # different seed -> different W,b
+    assert not np.array_equal(a._W, c._W)  # different seed -> different W,b
+    assert not np.array_equal(a.predict(M, extra), c.predict(M, extra))
 
 
 def test_rff_save_state_roundtrip_lossless():

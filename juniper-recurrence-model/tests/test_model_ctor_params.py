@@ -66,10 +66,12 @@ def test_rff_readout_is_reproducible_for_a_fixed_seed() -> None:
 def test_rff_readout_differs_across_seeds() -> None:
     # Different seeds -> different RFF projection -> different held-out predictions
     # (random_seed is NOT globally inert; it drives the nonlinear readout's randomness).
+    # A fixed ridge, not the default "gcv": on this pure-noise target GCV selects the null model, and every seed
+    # then abstains to the same train mean (juniper-recurrence#246), so the seed could not show.
     X, dt, y = _toy_3d(n=64, n_features=2, seed=1)
     X_test, dt_test, _ = _toy_3d(n=16, n_features=2, seed=5)
-    m0 = LMURegressor(d=8, theta=5.0, readout=RFFReadoutSpec(), random_seed=0)
+    m0 = LMURegressor(d=8, theta=5.0, readout=RFFReadoutSpec(ridge=1.0), random_seed=0)
     m0.fit(X, y, dt=dt)
-    m1 = LMURegressor(d=8, theta=5.0, readout=RFFReadoutSpec(), random_seed=999)
+    m1 = LMURegressor(d=8, theta=5.0, readout=RFFReadoutSpec(ridge=1.0), random_seed=999)
     m1.fit(X, y, dt=dt)
     assert not np.allclose(m0.predict(X_test, dt=dt_test), m1.predict(X_test, dt=dt_test))
