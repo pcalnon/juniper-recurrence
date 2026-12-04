@@ -84,6 +84,25 @@ LMUSerializer().save(model, "tmp/lmu")    # writes tmp/lmu.npz (lossless round-t
 `LMURegressor` passes model-core's conformance kit unchanged
 (`tests/test_conformance.py`), proving the WS-4 refactor template.
 
+### Input alignment
+
+Step `k` of the memory's zero-order hold integrates over `(t[k-1], t[k]]`, and `alignment=` picks the
+observation held across it (juniper-recurrence#247):
+
+| `alignment` | Holds | The state read at a window's last step |
+|-------------|-------|----------------------------------------|
+| `"previous"` (default) | `X[:, k-1]`, the interval's start | leaves out the window's last row |
+| `"current"` | `X[:, k]`, the interval's end: the paper's equation (4) | includes the last row; the first never enters |
+
+`fit` and `predict` both use it, the serializer saves it (a file written without it loads as
+`"previous"`), `describe_topology()` reports it in `meta["alignment"]`, and the constant-column guard's
+drive scale follows it. At a zero gap the step holding a row over it ignores that row: the earlier of
+two same-time rows under `"previous"`, the later under `"current"`. In juniper-ml's LMU equities study,
+under `linear` + `ridge="gcv"` (d 16, the data-driven theta, means over 12 datasets), `"current"` raised
+cross-validated r² on the absolute next-day return by 0.010 to 0.030 for four scale-free inputs (`ret_range`,
+`absret`, `absret_range`, `window_z`) but took `returns` there to -181,659 and `logrel` to -1,002, and it took the raw
+level inputs to -295,856 and `returns` to -208,059 on the next-day return. Judge it on held-out data, input by input.
+
 ## Reading an artifact
 
 `sequence_data_from_arrays` / `load_sequence_npz` read one split of a juniper-data sequence

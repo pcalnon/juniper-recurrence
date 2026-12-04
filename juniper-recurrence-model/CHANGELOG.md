@@ -8,6 +8,28 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+### Added
+
+- **`alignment`, an opt-in input alignment for the memory** (juniper-recurrence#247; R3 of juniper-ml's
+  `notes/JUNIPER_2026-12-01_JUNIPER-RECURRENCE_LMU-EQUITIES-SKILL-STUDY.md`). A keyword of `LMURegressor`,
+  `VariableStepLMUMemory.rollout` and `VariableStepLMUMemory.rollout_batch`, with the two values in
+  `units.lmu_varstep.ALIGNMENTS`. `"previous"`, the default, holds `X[:, k-1]` over `(t[k-1], t[k]]`, as every
+  release before this did, so the state read at a window's last step leaves out the window's last row. `"current"`
+  holds `X[:, k]`, the paper's equation (4): the last row is read, and the first never enters.
+  - `fit` and `predict` both use it. `LMUSerializer` saves it, and a file without it loads as `"previous"`. A release
+    before this one reads a file saved with `"current"` as `"previous"`, without a warning, and predicts differently.
+    `describe_topology()` reports it in `meta["alignment"]`.
+  - **A file saved with `alignment="current"` loads without error under 0.7.0 and earlier**, whose loader ignores
+    the key, as a `"previous"` model whose predictions differ. Do not restore such a snapshot into an older service.
+  - The constant-column guard's drive scale (`_drive_scale`, juniper-recurrence#245) follows it.
+  - Under `"current"` the model equals the study harness's prototype (`aligned_input`): bit for bit in the memory,
+    and on all 24 of the study's g04 tasks under `"current"` (`linear` + `ridge="gcv"`, raw and `returns` inputs,
+    the prototype's constant-column guard and null-model abstention) in every fold's r².
+  - A new public keyword makes the next release a MINOR one.
+  - `LMURegressor.alignment` is read-only after construction. A subclass that shifts its own input and sets
+    `alignment` itself, as juniper-ml's study harness `ProtoLMU` does, would otherwise be shifted twice; it must pass
+    `alignment=` to `LMURegressor.__init__` and stop shifting.
+
 ## [0.7.0] - 2026-12-04
 
 ### Added
