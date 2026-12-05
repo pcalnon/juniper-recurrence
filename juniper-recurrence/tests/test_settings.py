@@ -29,7 +29,7 @@ def test_defaults():
     assert settings.juniper_data_api_key is None
     assert settings.default_d == 16
     assert settings.default_theta is None
-    assert settings.default_ridge == "gcv"  # W5.8 (B), 0.7.0: a bare linear request abstains rather than extrapolates
+    assert settings.default_ridge == "gcv"  # W5.8 (B), 0.7.0: a bare linear request gets GCV, which abstains (the intercept-only fit) when that fit beats every grid point
     assert settings.log_level == "INFO"  # inherited from SettingsBase
     assert settings.log_format == "text"
 

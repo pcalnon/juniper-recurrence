@@ -83,6 +83,18 @@
 # has no Sentry path). Those two are the ONLY pin changes; the count is unchanged at 31, both
 # are pure-Python wheels, and the arm64 pre-flight above passes. The ``pyproject.toml`` floors
 # do not move here: they go in the next release PR.
+#
+# MOVED 2026-12-05, TARGETED, for juniper-recurrence#252: ``juniper-recurrence-model`` 0.6.0 ->
+# **0.7.0** (#246: when GCV's intercept-only fit beats every grid point, the readout returns that
+# intercept-only fit rather than the best grid point's; and #245, which holds a memory column that
+# is constant on the training fold at its train mean on every rung that standardizes). The ONLY pin
+# change; the count is unchanged at 31. 0.7.0 changed none of its own requirements (its PyPI
+# ``requires_dist`` equals 0.6.0's), so no other pin can move. The line was moved by hand; pip's
+# resolver, run for Python 3.13 (``--python-version 3.13 --only-binary=:all:``) with every other pin
+# of this file as a constraint, accepted the set and resolved exactly these 31 pins, on x86_64 and
+# on aarch64 (manylinux 2_17 to 2_36 tags). The new pin is a pure-Python wheel, and the arm64
+# pre-flight above passes for all 31 pins. The ``pyproject.toml`` floor moves with it, so every
+# install carries #246, which the app's text now states as the behavior.
 annotated-doc==0.0.5
     # via fastapi
 annotated-types==0.8.0
@@ -118,7 +130,7 @@ juniper-model-core==0.3.1
     #   juniper-service-core
 juniper-observability==0.4.2
     # via juniper-recurrence (pyproject.toml)
-juniper-recurrence-model==0.6.0
+juniper-recurrence-model==0.7.0
     # via juniper-recurrence (pyproject.toml)
 juniper-service-core==0.7.2
     # via juniper-recurrence (pyproject.toml)

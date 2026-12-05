@@ -125,6 +125,38 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
     each publisher's tag prefix against the others' tags), the fetch step against a release run and a TestPyPI that name
     different files, and each install step's own shell against stand-in `pip`, `python` and `sleep`.
 
+- **`juniper-recurrence-model` floor raised to `>=0.7.0`, so the GCV default's abstention holds on every install**
+  (#252). juniper-recurrence-model 0.7.0 (on PyPI since 2026-12-04) carries #246: when GCV finds that the
+  intercept-only fit beats every point of its grid (`null_model: true`), the readout returns that intercept-only fit,
+  every feature weight 0 and the bias the train mean. Through 0.6.0 it returned the fit at the best grid point, which
+  abstains only while the features stay bounded: one fold of juniper-ml's
+  `notes/JUNIPER_2026-12-01_JUNIPER-RECURRENCE_LMU-EQUITIES-SKILL-STUDY.md` scored r² −3.9e13 at λ = 1,000 against
+  −0.00017 for the intercept-only fit. The old range, `>=0.6.0,<0.9.0`, admitted 0.6.0, so
+  `pip install -U juniper-recurrence` over an environment holding 0.6.0 kept it, while the README said the fit abstains.
+  - The three model ranges (`dependencies`, `[torch]` and `[bench-torch]`) move to `>=0.7.0,<0.9.0`, and
+    `tests/test_pyproject_floors.py` passes unchanged: the three ranges and the image lock agree.
+  - `requirements.lock` moves `juniper-recurrence-model` 0.6.0 -> 0.7.0 and nothing else (31 pins; its header records
+    the move), so the image serves the fix. 0.7.0's PyPI `requires_dist` equals 0.6.0's, and pip's resolver, run for
+    Python 3.13 with every other pin as a constraint, resolves exactly the lock's 31 pins on x86_64 and on aarch64.
+    The new pin is a pure-Python wheel, and the arm64 pre-flight passes for all 31 pins.
+  - 0.7.0 also carries #245: on every rung that standardizes the memory block, the default `"gcv"` linear fit
+    included, a memory column that is constant on the training fold (a train spread of at most 1e-8 of its feature's
+    scale) is held at its train mean instead of being standardized by that spread.
+
+- **The GCV default's abstention is stated as the behavior, with no model version attached** (#252; findings R2R-4 and
+  R2R-5 of #251's independent review). The README, `juniper_recurrence/schemas.py` and the `default_ridge` comment
+  described the abstention #246 delivers, which 0.6.0 did not; with the floor at 0.7.0 every install has it.
+  - `juniper_recurrence/settings.py`'s comment on `default_ridge` drops −0.195, the W5.1 artifact's aggregate r²
+    measured before #246 on the grid ceiling's fit, and says when the fit abstains: when the intercept-only fit beats
+    every grid point. `README.md` says the same, and that `ridge_selected` then still names the best grid point, so a
+    refit at that fixed penalty gives the grid point's fit, not the abstention. The comment in `tests/test_settings.py`
+    follows.
+  - `ReadoutDiagnostics` (`juniper_recurrence/schemas.py`): `ridge_selected`'s description says that when
+    `null_model` is true it is still the best grid point, often but not always the grid ceiling 1e3, while the fit is
+    the intercept-only model, which no finite penalty reproduces. `null_model`'s says what that model predicts (the
+    target's train mean) and when the flag is null, and no longer names a model release. No field, type or value
+    changes.
+
 ### Security
 
 - **The image picks up R-OBS-SC-2's two security patches.** `requirements.lock` moves

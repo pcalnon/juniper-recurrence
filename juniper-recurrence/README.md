@@ -76,10 +76,13 @@ value a `theta=None` request became, per fold), `ridge_mode` / `ridge_selected` 
 extra; returns `503` if torch is not installed). `ridge` accepts a float or `"gcv"` (closed-form
 generalized-cross-validation selection). A linear-readout request that omits `ridge` gets the
 service's `default_ridge`, **`"gcv"` since 0.7.0** (plan W5.8 (B)): the penalty is GCV-selected on
-the train-fold-standardised memory block, so on a drifting input the fit abstains (lambda at the grid
-ceiling, `null_model: true` in `diagnostics`) rather than extrapolate as the former `0.0` min-norm
-default did. An explicit `ridge: 0.0`, or `JUNIPER_RECURRENCE_DEFAULT_RIDGE=0.0` on the service,
-restores the old behaviour. See the `juniper-recurrence-model` README for the spectrum.
+the train-fold-standardized memory block. When the intercept-only fit beats every grid point, the
+fit abstains: it is that intercept-only model, which predicts the target's train mean and cannot
+extrapolate as the former `0.0` min-norm default did on a drifting input. `diagnostics` then
+reports `null_model: true`, and its `ridge_selected` still names the best grid point: a refit at
+that fixed penalty gives the grid point's fit, not the abstention. An explicit `ridge: 0.0`, or
+`JUNIPER_RECURRENCE_DEFAULT_RIDGE=0.0` on the service, restores the old behavior. See the
+`juniper-recurrence-model` README for the spectrum.
 
 ```bash
 # Train on a juniper-data dataset, then inspect the model.
