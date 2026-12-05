@@ -28,6 +28,22 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
     `test-torch` jobs, and the image's `python:3.13-slim` base are unchanged.
   - `AGENTS.md` § Testing and the README's Development section describe the leg.
 
+### Changed
+
+- **The `[bench]` and `[bench-equities]` extras admit `juniper-data` 0.18.0** (ceiling `<0.18.0` -> `<0.19.0`; floor
+  unchanged at `>=0.9.0`). juniper-data 0.18.0 is being cut (the Overtoad's rulings of 2026-12-04 and 2026-12-05), and
+  juniper-ml's `notes/JUNIPER_2026-10-04_JUNIPER-ECOSYSTEM_CONSOLIDATED-DEVELOPMENT-PLAN.md` (§5, R-DATA-2) widens these
+  caps before its Release, so a fresh `.[bench,bench-equities]` install resolves it once it is published.
+  - **What in 0.18.0 reaches the bench.** No synthetic generator changed after 0.17.1 (`_sequence.py` gained one
+    docstring sentence). The `equities_seq` rows call `EquitiesSeqGenerator.generate()` with the default feature set,
+    whose output juniper-data#564's opt-in `feature_set` leaves byte-identical. juniper-data#486 (W5.7) refuses a
+    request that loses one of its named symbols (`IncompleteDataError`, the service's 422) where 0.17.1 returned the
+    others, so an `equities_seq_panel` run whose download loses AAPL or MSFT now fails instead of benchmarking one
+    ticker.
+  - **Tested.** `python -m pytest bench/ -ra -p no:dash -p no:playwright`, this lane's command, against juniper-data
+    0.18.0's tree (`main` at `a8c36db3` plus the version bump) and juniper-recurrence-model 0.7.0 from PyPI, installed
+    with `.[test,bench,bench-plots]` on Python 3.14: 40 passed, 1 skipped (torch absent, as in CI).
+
 ### Fixed
 
 - **Each PyPI publish sends TestPyPI and PyPI the same files, and checks them by sha256** (repo-wide:
