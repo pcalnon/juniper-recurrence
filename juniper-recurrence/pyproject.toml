@@ -51,6 +51,10 @@ classifiers = [
 # 0.5.0 does, and sets the gcv_at_edge_ / null_model_ fit diagnostics the W5.10 response block reads.
 # Raised to >=0.6.0 (W5.2, 2026-10-19): the crossval route's pool is the model reader's composed
 # `trainval` view, and the folds are cut on the `ticker_code` / `window_end_date` keys 0.6.0 reads.
+# Raised to >=0.7.0 (#252, 2026-12-05): 0.7.0 carries #246, so when GCV's intercept-only fit beats
+# every grid point (null_model) the readout returns that intercept-only fit -- every feature weight 0,
+# the bias the train mean -- where 0.6.0 returned the best grid point's fit, which scored r2 -3.9e13
+# on one equities fold. settings.py, schemas.py and the README state that abstention as the behavior.
 dependencies = [
     "fastapi>=0.110",
     "uvicorn[standard]>=0.30",
@@ -72,7 +76,7 @@ dependencies = [
     # every crossval request raised TypeError and answered 500. bench/run_benchmark.py makes the same call
     # and installs through this pin. juniper-recurrence-model keeps >=0.2.0: it never passes groups=.
     "juniper-model-core[crossval]>=0.3.0,<0.4.0",
-    "juniper-recurrence-model>=0.6.0,<0.9.0",
+    "juniper-recurrence-model>=0.7.0,<0.9.0",
     "juniper-data-client>=0.6.0,<0.7.0",
 ]
 
@@ -110,7 +114,7 @@ torch = [
     # >=0.5.0,<0.6.0 -- disjoint ranges, so `pip install "juniper-recurrence[torch]==0.7.0"` could not
     # resolve (found 2026-10-19 in the index's requires_dist). tests/test_pyproject_floors.py pins the
     # three model ranges and the image lock to one specifier set.
-    "juniper-recurrence-model[torch]>=0.6.0,<0.9.0",
+    "juniper-recurrence-model[torch]>=0.7.0,<0.9.0",
 ]
 # Benchmark / evaluation harness (the bench/ directory; not part of the published dist).
 # juniper-data>=0.9.0 ships the synthetic Δt generators (#187/#188) + scaling meta (#189), the
@@ -137,10 +141,10 @@ bench-equities = [
 # (run_benchmark.py probes for torch and omits the MLP row when absent), while a developer who wants
 # the MLP capacity row installs `.[bench,bench-torch]`. MLPReadoutSpec ships in
 # juniper-recurrence-model 0.1.5 (the LMURegressor validation plumbing + the Rung 2b readout); the
-# floor is the app's own >=0.4.0 (see dependencies), which subsumes both that and the >=0.3.0
+# floor is the app's own (see dependencies), which subsumes both that and the >=0.3.0
 # decision 11's `derive_full_split` requires.
 bench-torch = [
-    "juniper-recurrence-model[torch]>=0.6.0,<0.9.0",
+    "juniper-recurrence-model[torch]>=0.7.0,<0.9.0",
 ]
 # G-5 benchmark figures (bench.plots): forecast-vs-truth, residuals, Δt distribution, and the
 # per-model r2 comparison. Kept out of [bench] like [bench-equities] / [bench-torch] so the
