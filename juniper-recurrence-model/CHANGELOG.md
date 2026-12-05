@@ -8,6 +8,8 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-05
+
 ### Added
 
 - **`alignment`, an opt-in input alignment for the memory** (juniper-recurrence#247; R3 of juniper-ml's
