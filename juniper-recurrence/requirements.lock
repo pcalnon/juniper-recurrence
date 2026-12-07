@@ -95,6 +95,16 @@
 # on aarch64 (manylinux 2_17 to 2_36 tags). The new pin is a pure-Python wheel, and the arm64
 # pre-flight above passes for all 31 pins. The ``pyproject.toml`` floor moves with it, so every
 # install carries #246, which the app's text now states as the behavior.
+#
+# MOVED 2026-12-07, TARGETED, for juniper-recurrence#247 (R3b): ``juniper-recurrence-model`` 0.7.0 ->
+# **0.8.0** (#261: the ``alignment`` keyword and read-only property that the request field, the CLI
+# flag and the diagnostics block now use; 0.7.0 has neither, so the app cannot run on it). The ONLY
+# pin change; the count is unchanged at 31. 0.8.0 changed none of its own requirements (its PyPI
+# ``requires_dist`` equals 0.7.0's), so no other pin can move. The line was moved by hand; pip's
+# resolver, run for Python 3.13 (``--python-version 3.13 --only-binary=:all:``) with every other pin
+# of this file as a constraint, accepted the set and resolved exactly these 31 pins, on x86_64 and
+# on aarch64 (manylinux 2_17 to 2_36 tags). The new pin is a pure-Python wheel, and the arm64
+# pre-flight above passes for all 31 pins. The ``pyproject.toml`` floor moves with it.
 annotated-doc==0.0.5
     # via fastapi
 annotated-types==0.8.0
@@ -130,7 +140,7 @@ juniper-model-core==0.3.1
     #   juniper-service-core
 juniper-observability==0.4.2
     # via juniper-recurrence (pyproject.toml)
-juniper-recurrence-model==0.7.0
+juniper-recurrence-model==0.8.0
     # via juniper-recurrence (pyproject.toml)
 juniper-service-core==0.7.2
     # via juniper-recurrence (pyproject.toml)

@@ -65,6 +65,23 @@ ReadoutKind = Literal["linear", "rff", "mlp"]
 # default ("median"). The ``gt=0`` bound applies only to the float member of the union.
 GammaField = Annotated[float, Field(gt=0)] | Literal["median"] | None
 
+# juniper-recurrence#247 (R3): which observation the LMU memory's zero-order hold integrates over each
+# interval ``(t[k-1], t[k]]``. The members are the model's ``ALIGNMENTS``
+# (``juniper_recurrence_model.units.lmu_varstep``, juniper-recurrence-model 0.8.0), and the default is the
+# drive every release before it used, so a request that omits the field fits exactly what it did before.
+AlignmentKind = Literal["previous", "current"]
+
+_ALIGNMENT_DESCRIPTION = (
+    "Which observation the LMU memory holds over each interval (t[k-1], t[k]] (juniper-recurrence#247). "
+    "'previous' (the default, and the only drive before this field) holds the observation at the interval's start, "
+    "so the state read at a window's last step leaves out the window's last row. 'current' holds the observation at "
+    "the interval's end: the last row is read, and the first never enters. Every readout accepts both. Under the "
+    "linear readout with a GCV-selected ridge (the service default), 'current' is logged as a warning: in juniper-ml's "
+    "LMU equities skill study that pairing raised cross-validated r2 on the absolute next-day return by 0.010 to 0.030 "
+    "for four scale-free inputs, but took raw level inputs to -295,856 and returns to -208,059 on the next-day return. "
+    "Judge it on held-out data, input by input."
+)
+
 
 def _validate_readout_fields(
     *,
@@ -145,7 +162,9 @@ class TrainRequest(BaseModel):
     ``default_theta`` / ``default_ridge``). ``theta=None`` is meaningful — it asks the
     model to resolve θ data-drivenly from the per-window elapsed time. The irregular
     forecast horizon (``target_dt``) is engaged automatically when the dataset carries
-    it (it is per-window data, not a hyperparameter).
+    it (it is per-window data, not a hyperparameter). ``alignment`` (juniper-recurrence#247)
+    selects the memory's input alignment; omitted, it is ``"previous"``, the drive of every
+    earlier release.
     """
 
     dataset: DatasetRef
@@ -160,6 +179,7 @@ class TrainRequest(BaseModel):
     mlp_lr: float | None = Field(default=None, gt=0)
     mlp_max_epochs: int | None = Field(default=None, ge=1)
     mlp_patience: int | None = Field(default=None, ge=1)
+    alignment: AlignmentKind = Field(default="previous", description=_ALIGNMENT_DESCRIPTION)
 
     @model_validator(mode="after")
     def _check_readout(self) -> TrainRequest:
@@ -203,6 +223,7 @@ class ReadoutDiagnostics(BaseModel):
     gamma: float | None = Field(default=None, description="The RFF bandwidth the fit used -- the request's value, or the median-heuristic value the model resolved. Null unless readout='rff'.")
     gcv_at_edge: bool | None = Field(default=None, description="Whether the GCV-selected lambda sits at either end of the GCV grid (the floor 1e-6 or the ceiling 1e3), where the true optimum may lie beyond the grid. Null when the penalty was not GCV-selected, or when it could not be determined.")
     null_model: bool | None = Field(default=None, description="Whether the intercept-only fit (the lambda -> infinity limit, beyond the grid ceiling) beats every point of the GCV grid, so the fit is that intercept-only null model: every feature weight 0, predicting the target's train mean (an abstention). Null when the penalty was not GCV-selected, or when the fitted readout does not report it (plan W5.9); null means not determined, never false.")
+    alignment: AlignmentKind = Field(description="The memory's input alignment this fit used (juniper-recurrence#247), read off the fitted model: 'previous' held each interval's starting observation, so the state read at a window's last step left out the window's last row; 'current' held the interval's ending observation, so the last row was read and the first never entered.")
 
 
 class TrainResponse(BaseModel):
@@ -351,7 +372,8 @@ class CrossValRequest(BaseModel):
     Cross-validation always derives folds from the dataset's ``full`` split (the chronologically
     ordered set), so the ``split`` field of the dataset ref is not used here. Unset hyperparameters
     fall back to the service defaults; ``theta=None`` asks each fold's model to resolve θ
-    data-drivenly from that fold's elapsed time.
+    data-drivenly from that fold's elapsed time. ``alignment`` (juniper-recurrence#247) applies to
+    every fold's model, as on ``POST /v1/train``.
     """
 
     dataset: DatasetRef
@@ -374,6 +396,7 @@ class CrossValRequest(BaseModel):
     mlp_lr: float | None = Field(default=None, gt=0)
     mlp_max_epochs: int | None = Field(default=None, ge=1)
     mlp_patience: int | None = Field(default=None, ge=1)
+    alignment: AlignmentKind = Field(default="previous", description=_ALIGNMENT_DESCRIPTION)
 
     @model_validator(mode="after")
     def _check_readout(self) -> CrossValRequest:

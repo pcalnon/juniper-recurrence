@@ -66,9 +66,20 @@ measure fit, not generalisation; the route reports no held-out metric.
 Both responses carry a **`diagnostics`** block per fit -- once on `POST /v1/train`, once per fold
 on `POST /v1/crossval` -- with the hyperparameters the fit *resolved*: `theta` (the data-driven
 value a `theta=None` request became, per fold), `ridge_mode` / `ridge_selected` (the lambda
-`ridge="gcv"` selected), `gamma` (the median-heuristic RFF bandwidth), and the `gcv_at_edge` /
+`ridge="gcv"` selected), `gamma` (the median-heuristic RFF bandwidth), the `gcv_at_edge` /
 `null_model` flags (booleans on a GCV-selected fit, which juniper-recurrence-model 0.5.0 reports;
-`null` means *not determined*, as on a fixed-ridge fit). The `train` CLI prints the same block under `Readout:`.
+`null` means *not determined*, as on a fixed-ridge fit), and `alignment` (the input alignment the
+fit used, below). The `train` CLI prints the same block under `Readout:`.
+
+Both requests also take an **`alignment`** (juniper-recurrence#247): which observation the LMU memory
+holds over each interval `(t[k-1], t[k]]`. `"previous"` (the default, and the only drive before 0.9.0)
+holds the interval's starting observation, so the state read at a window's last step leaves out the
+window's last row. `"current"` holds its ending observation: the last row is read, and the first never
+enters. Every readout accepts both, and on `POST /v1/crossval` every fold's model gets it. With the
+linear readout and a GCV-selected ridge (the default), `"current"` logs a warning: in juniper-ml's LMU
+equities skill study that pairing raised cross-validated r² on the absolute next-day return by 0.010
+to 0.030 for four scale-free inputs, but took raw level inputs to −295,856 and returns to −208,059 on
+the next-day return. Judge it on held-out data, input by input.
 
 `POST /v1/train` and `POST /v1/crossval` accept a **`readout`** selector (DP-3): `"linear"`
 (default, closed-form least squares), `"rff"` (nonlinear random-Fourier-features readout, with
@@ -102,6 +113,9 @@ juniper-recurrence train --name equities_seq_v1 --split train
 # Create the dataset from a generator with explicit generator params, then fit it.
 juniper-recurrence train --generator equities_seq --params '{"symbols": ["AAPL"], "start_date": "2015-01-01", "end_date": "2022-01-01", "lookback": 64, "fundamentals_fill": "drop", "regression_target": "log_return"}'
 juniper-recurrence train --generator equities_seq --params-file equities_seq.json
+
+# Read each window's last row (juniper-recurrence#247); the request field's counterpart.
+juniper-recurrence train --dataset <id> --ridge 1.0 --alignment current
 ```
 
 `--params` (a JSON object) and `--params-file` (a file holding one) carry the generator params that

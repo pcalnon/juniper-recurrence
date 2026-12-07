@@ -11,6 +11,33 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ### Added
 
+- **An opt-in input `alignment` on `POST /v1/train`, `POST /v1/crossval` and the `train` CLI, reported in every
+  `diagnostics` block** (#247, R3b; the app half of R3, whose model half is juniper-recurrence-model 0.8.0's #261).
+  Which observation the LMU memory holds over each interval `(t[k-1], t[k]]`: `"previous"` (the default, and the
+  only drive before this field) holds the interval's starting observation, so the state read at a window's last
+  step leaves out the window's last row; `"current"` holds its ending observation, so the last row is read and the
+  first never enters. A request that omits the field fits exactly what it fitted before.
+  - `TrainRequest.alignment` and `CrossValRequest.alignment`: `Literal["previous", "current"]`, default
+    `"previous"`; any other value is a 422. On `/v1/crossval` every fold's model gets it.
+  - `build_lmu_regressor` (`_readout.py`), the one translation point for both routes and the CLI, passes it to the
+    model on every rung. **No rung refuses `"current"`** (the Overtoad's ruling of 2026-12-04). The linear readout
+    with a GCV-selected ridge, explicit or the service's `default_ridge`, logs `CURRENT_ALIGNMENT_GCV_WARNING` at
+    WARNING, once per request (the crossval route's per-fold builds pass `warn_alignment=False`): in juniper-ml's
+    LMU equities skill study that pairing raised cross-validated r2 on the absolute next-day return by 0.010 to
+    0.030 for four scale-free inputs, but took raw level inputs to -295,856 and returns to -208,059 on the next-day
+    return.
+  - `ReadoutDiagnostics.alignment` (required): the alignment the fit used, read off the fitted model, on the
+    `/v1/train` response, on each fold of `/v1/crossval` and in the CLI's `Readout:` print. The routes'
+    `training diagnostics` and `cross-validation diagnostics` log lines carry it with the rest of the block.
+  - The CLI's `train --alignment {previous,current}`, and an `alignment` key in the experiment YAML's `train:` block
+    (W-11: an explicit flag wins). A YAML value skips argparse's choices; the model refuses a bad one, and the CLI
+    exits 2.
+  - juniper-ml's experiment runner (`util/experiments/run_experiment.py`) adds `alignment` to its `train:` allowlist
+    in a companion PR, forwards it to both routes, and stops a run whose service ignored it (an app older than this
+    field answers 200 without applying it: pydantic drops a key the request model does not define).
+  - Not changed: the model's topology meta and the snapshot meta already carry `alignment` from
+    juniper-recurrence-model 0.8.0, so `GET /v1/model` and the snapshot routes report it with no app change, and a
+    snapshot restores with the alignment it was saved with.
 - **CI runs every lane's tests on Python 3.15 as well, as an informational leg that blocks nothing** (repo-wide,
   recorded here as the bench is). Phase 1 of the ecosystem's Python 3.15 migration (the Overtoad's request of
   2026-11-14): 3.15 results are reported, and no merge, commit or deployment waits on them.
@@ -30,6 +57,12 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ### Changed
 
+- **`juniper-recurrence-model` is floored at 0.8.0, and the image lock moves to it** (#247, R3b). The three model
+  ranges (`dependencies`, `[torch]`, `[bench-torch]`) move from `>=0.7.0,<0.9.0` to `>=0.8.0,<0.9.0`: the
+  `alignment` keyword and read-only property the new field uses first ship in 0.8.0 (#261, on PyPI since 2026-12-07),
+  and on 0.7.0 every fit would raise `TypeError`. `requirements.lock` moves `juniper-recurrence-model` 0.7.0 -> 0.8.0
+  alone (TARGETED; 31 pins, unchanged count), with a dated header paragraph; 0.8.0's PyPI `requires_dist` equals
+  0.7.0's, so no other pin can move.
 - **The `[bench]` and `[bench-equities]` extras admit `juniper-data` 0.18.0** (ceiling `<0.18.0` -> `<0.19.0`; floor
   unchanged at `>=0.9.0`). juniper-data 0.18.0 is being cut (the Overtoad's rulings of 2026-12-04 and 2026-12-05), and
   juniper-ml's `notes/JUNIPER_2026-10-04_JUNIPER-ECOSYSTEM_CONSOLIDATED-DEVELOPMENT-PLAN.md` (§5, R-DATA-2) widens these
