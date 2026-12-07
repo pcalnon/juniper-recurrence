@@ -65,12 +65,12 @@ def fake_pool_data(monkeypatch) -> dict[str, np.ndarray]:
     """A 40-window artifact, enough for three folds under the W5.2 default embargo (as test_readout_diagnostics.py)."""
     rng = np.random.default_rng(7)
     n_windows, lookback, n_features = 40, 5, 2
-    X = rng.standard_normal((n_windows, lookback, n_features)).astype("float32")
+    windows = rng.standard_normal((n_windows, lookback, n_features)).astype("float32")
     dt = np.zeros((n_windows, lookback), dtype="float32")
     dt[:, 1:] = rng.uniform(0.5, 2.0, size=(n_windows, lookback - 1)).astype("float32")
     y = rng.standard_normal((n_windows,)).astype("float32")
     target_dt = rng.uniform(0.5, 2.0, size=(n_windows,)).astype("float32")
-    arrays = {"X_train": X, "y_reg_train": y, "dt_train": dt, "target_dt_train": target_dt, "seq_lengths_train": np.full((n_windows,), lookback, dtype="int64")}
+    arrays = {"X_train": windows, "y_reg_train": y, "dt_train": dt, "target_dt_train": target_dt, "seq_lengths_train": np.full((n_windows,), lookback, dtype="int64")}
 
     class _FakeDataClient:
         def __init__(self, **kwargs) -> None:
