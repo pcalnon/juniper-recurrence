@@ -85,6 +85,12 @@ def _build_parser() -> argparse.ArgumentParser:
     train.add_argument("--mlp-lr", type=float, default=None, help="MLP Adam learning rate when --readout=mlp (default: 1e-3).")
     train.add_argument("--mlp-max-epochs", type=int, default=None, help="MLP max training epochs when --readout=mlp (default: 200).")
     train.add_argument("--mlp-patience", type=int, default=None, help="MLP early-stop patience in epochs when --readout=mlp (default: 20).")
+    train.add_argument(
+        "--alignment",
+        choices=("previous", "current"),
+        default=None,
+        help="Which observation the LMU memory holds over each interval (juniper-recurrence#247): 'previous' (default) holds the interval's starting observation, so a window's last row is never read; 'current' holds its ending observation. Every readout accepts both; with the linear readout and a GCV-selected ridge 'current' logs a warning.",
+    )
     train.add_argument("--out", default=None, help="Path to save the trained model (.npz) via LMUSerializer.")
     train.add_argument("--config", default=None, help="Experiment YAML whose service: block overrides env (sets JUNIPER_RECURRENCE_CONFIG_FILE before settings load; Wave 3.3).")
 
@@ -113,7 +119,7 @@ def _serve(args: argparse.Namespace) -> int:
 # settings/builder defaults apply (SS5.1: CLI > YAML > env-backed settings > defaults).
 # main() has already threaded --config into JUNIPER_RECURRENCE_CONFIG_FILE, and the
 # Settings source fail-loud-validates the file (SS5.6) before these helpers read it.
-_W11_TRAIN_KEYS = ("d", "theta", "ridge", "readout", "rff_features", "rff_gamma", "mlp_hidden", "mlp_weight_decay", "mlp_lr", "mlp_max_epochs", "mlp_patience")
+_W11_TRAIN_KEYS = ("d", "theta", "ridge", "readout", "rff_features", "rff_gamma", "mlp_hidden", "mlp_weight_decay", "mlp_lr", "mlp_max_epochs", "mlp_patience", "alignment")
 
 
 def _experiment_train_overrides() -> dict:
@@ -213,6 +219,9 @@ def _train(args: argparse.Namespace) -> int:
 
     d = args.d if args.d is not None else settings.default_d
     theta = args.theta if args.theta is not None else settings.default_theta
+    # #247: an unset --alignment (no flag, no YAML train: key) is the model's default drive. A YAML value
+    # skips argparse's choices, so the model's own check refuses a bad one below (exit 2, like --readout).
+    alignment = args.alignment if args.alignment is not None else "previous"
 
     try:
         model = build_lmu_regressor(
@@ -228,6 +237,7 @@ def _train(args: argparse.Namespace) -> int:
             mlp_max_epochs=args.mlp_max_epochs,
             mlp_patience=args.mlp_patience,
             default_ridge=settings.default_ridge,
+            alignment=alignment,
         )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)

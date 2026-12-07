@@ -110,6 +110,8 @@ def crossval(
         # availability for readout='mlp', knob combinations) and fail fast with a clean error rather
         # than surfacing identically on every fold. Schema validation already covers the client-side
         # knob errors (422); the case reachable here is the readout='mlp' torch-capability gap (503).
+        # The up-front build also logs the current-alignment warning (#247) once for the request; the
+        # per-fold builds below pass warn_alignment=False, so it is not repeated per fold.
         make_model = partial(
             build_lmu_regressor,
             d=d,
@@ -124,6 +126,7 @@ def crossval(
             mlp_max_epochs=req.mlp_max_epochs,
             mlp_patience=req.mlp_patience,
             default_ridge=settings.default_ridge,
+            alignment=req.alignment,
         )
         try:
             make_model()
@@ -131,7 +134,7 @@ def crossval(
             logger.warning("cross-validation unavailable: readout=%r requires the [torch] extra: %s", req.readout, exc)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
-        logger.info("cross-validation start: dataset=%s folds=%s scheme=%s d=%s theta=%s readout=%s", descriptor["dataset_id"], len(folds), req.scheme, d, theta, req.readout or "linear")
+        logger.info("cross-validation start: dataset=%s folds=%s scheme=%s d=%s theta=%s readout=%s alignment=%s", descriptor["dataset_id"], len(folds), req.scheme, d, theta, req.readout or "linear", req.alignment)
         logger.info("cross-validation folding: pool=%s lookback=%d embargo=%d embargo_days=%s grouped=%s ordered=%s n_entities=%s dropped_label_availability=%d dropped_embargo_days=%d", POOL_SPLIT, spec.lookback, spec.embargo, spec.embargo_days, spec.grouped, spec.ordered, spec.n_entities, spec.dropped_label_availability, spec.dropped_embargo_days)
         start = time.perf_counter()
         # W5.10: the executor returns metrics only and discards each fold's model, and the factory
@@ -140,7 +143,7 @@ def crossval(
         fold_models: dict[int, LMURegressor] = {}
 
         def _factory(fold_index: int) -> LMURegressor:
-            model = make_model()
+            model = make_model(warn_alignment=False)
             fold_models[fold_index] = model
             return model
 

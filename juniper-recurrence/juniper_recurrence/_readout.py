@@ -18,15 +18,23 @@ the spec classes.
   and raises a clear error when it is absent, rather than crashing mid-fit. The MLP regularises via
   weight decay (``mlp_weight_decay``), so ``ridge`` is rejected for this rung.
 
+Every rung takes the memory's input ``alignment`` (juniper-recurrence#247, juniper-recurrence-model
+0.8.0): ``"previous"`` (the default, and every earlier release's drive) or ``"current"``. No rung
+refuses ``"current"`` (the Overtoad's ruling of 2026-12-04); the linear rung with a GCV-selected
+ridge logs a WARNING for it, because that pairing blew up some inputs in juniper-ml's LMU equities
+skill study (see :data:`CURRENT_ALIGNMENT_GCV_WARNING`).
+
 The reverse translation lives here too: :func:`readout_diagnostics` reads a *fitted* model's
 resolved hyperparameters (theta, the ridge mode and the penalty the solve used, the RFF bandwidth,
-the GCV edge / null-model flags) into the :class:`~juniper_recurrence.schemas.ReadoutDiagnostics`
-block the ``/v1/train`` and ``/v1/crossval`` responses and the ``train`` CLI carry (W5.10).
+the GCV edge / null-model flags, the input alignment) into the
+:class:`~juniper_recurrence.schemas.ReadoutDiagnostics` block the ``/v1/train`` and ``/v1/crossval``
+responses and the ``train`` CLI carry (W5.10).
 """
 
 from __future__ import annotations
 
 import importlib.util
+import logging
 import math
 from typing import Literal
 
@@ -35,13 +43,22 @@ from juniper_recurrence_model import readouts as _model_readouts
 
 from juniper_recurrence.schemas import ReadoutDiagnostics
 
-__all__ = ["ReadoutKind", "build_lmu_regressor", "readout_diagnostics"]
+__all__ = ["CURRENT_ALIGNMENT_GCV_WARNING", "ReadoutKind", "build_lmu_regressor", "readout_diagnostics"]
+
+logger = logging.getLogger(__name__)
 
 #: The readout rungs reachable over the HTTP / CLI edge. ``"mlp"`` (Rung 2b) needs the optional
 #: ``[torch]`` extra **at runtime** — the spec class imports fine torch-free (torch is lazily imported
 #: inside the readout), so the enum always validates; a torch-less deployment fails with a clear error
 #: only when ``"mlp"`` is actually selected (see the ``find_spec`` check below).
 ReadoutKind = Literal["linear", "rff", "mlp"]
+
+#: Logged (WARNING) when ``alignment="current"`` meets the linear readout with a GCV-selected ridge, explicit
+#: or the service default (juniper-recurrence#247). Not a refusal: every readout accepts ``"current"`` (the
+#: Overtoad's ruling of 2026-12-04). The figures are juniper-ml's
+#: ``notes/JUNIPER_2026-12-01_JUNIPER-RECURRENCE_LMU-EQUITIES-SKILL-STUDY.md`` (D and F.2; d 16, the data-driven
+#: theta, means over its 12 development datasets), as the model's ``LMURegressor`` docstring quotes them.
+CURRENT_ALIGNMENT_GCV_WARNING = "alignment='current' with the linear readout and a GCV-selected ridge (juniper-recurrence#247): in juniper-ml's LMU equities skill study this pairing raised cross-validated r2 on the absolute next-day return by 0.010 to 0.030 for four scale-free inputs, but took raw level inputs to -295,856 and returns to -208,059 on the next-day return; judge it on held-out data, input by input"
 
 _RFF_DEFAULT_FEATURES = 256
 _RFF_DEFAULT_GAMMA: float | Literal["median"] = "median"
@@ -71,6 +88,8 @@ def build_lmu_regressor(
     mlp_max_epochs: int | None = None,
     mlp_patience: int | None = None,
     default_ridge: float | Literal["gcv"],
+    alignment: str = "previous",
+    warn_alignment: bool = True,
 ) -> LMURegressor:
     """Build a fresh ``LMURegressor`` for the resolved readout selection.
 
@@ -91,11 +110,18 @@ def build_lmu_regressor(
         mlp_hidden / mlp_weight_decay / mlp_lr / mlp_max_epochs / mlp_patience: MLP hyperparameters
             (each ``None`` ⇒ the ``MLPReadoutSpec`` default); each rejected unless ``readout="mlp"``.
         default_ridge: the service's configured linear-readout ridge default.
+        alignment: the memory's input alignment, ``"previous"`` (default) or ``"current"``
+            (juniper-recurrence#247), passed to the model on every rung.
+        warn_alignment: log :data:`CURRENT_ALIGNMENT_GCV_WARNING` when ``alignment="current"`` meets the
+            linear rung with a GCV-selected ridge (explicit, or ``default_ridge``). ``/v1/crossval``
+            builds one model per fold through a factory and passes ``False`` there, so one request logs
+            the warning once, from its up-front build.
 
     Raises:
-        ValueError: if ``readout`` is unknown; if a rung's knobs are supplied for a different rung; if
-            ``ridge`` is supplied with ``readout="mlp"``; or if ``readout="mlp"`` is requested on a
-            deployment without the ``[torch]`` extra installed.
+        ValueError: if ``readout`` is unknown; if ``alignment`` is not one of the model's alignments; if
+            a rung's knobs are supplied for a different rung; if ``ridge`` is supplied with
+            ``readout="mlp"``; or if ``readout="mlp"`` is requested on a deployment without the
+            ``[torch]`` extra installed.
     """
     kind = readout or "linear"
     # No rung's knobs may be silently dropped on another rung. The HTTP edge also rejects this at the
@@ -109,7 +135,10 @@ def build_lmu_regressor(
         raise ValueError("mlp_hidden / mlp_weight_decay / mlp_lr / mlp_max_epochs / mlp_patience are only valid when readout='mlp'")
     if kind == "linear":
         resolved_ridge = ridge if ridge is not None else default_ridge
-        return LMURegressor(d=d, theta=theta, ridge=resolved_ridge)
+        model = LMURegressor(d=d, theta=theta, ridge=resolved_ridge, alignment=alignment)
+        if warn_alignment and alignment == "current" and resolved_ridge == "gcv":
+            logger.warning(CURRENT_ALIGNMENT_GCV_WARNING)
+        return model
     if kind == "rff":
         resolved_ridge = ridge if ridge is not None else _RFF_DEFAULT_RIDGE
         spec = RFFReadoutSpec(
@@ -117,7 +146,7 @@ def build_lmu_regressor(
             gamma=rff_gamma if rff_gamma is not None else _RFF_DEFAULT_GAMMA,
             ridge=resolved_ridge,
         )
-        return LMURegressor(d=d, theta=theta, readout=spec)
+        return LMURegressor(d=d, theta=theta, readout=spec, alignment=alignment)
     if kind == "mlp":
         if ridge is not None:
             raise ValueError("ridge is not applicable to readout='mlp' (the MLP regularises via weight decay; set mlp_weight_decay)")
@@ -133,7 +162,7 @@ def build_lmu_regressor(
             max_epochs=mlp_max_epochs if mlp_max_epochs is not None else _MLP_DEFAULT_MAX_EPOCHS,
             patience=mlp_patience if mlp_patience is not None else _MLP_DEFAULT_PATIENCE,
         )
-        return LMURegressor(d=d, theta=theta, readout=spec_mlp)
+        return LMURegressor(d=d, theta=theta, readout=spec_mlp, alignment=alignment)
     raise ValueError(f"unknown readout {kind!r}; expected 'linear', 'rff', or 'mlp'")
 
 
@@ -161,6 +190,8 @@ def readout_diagnostics(model: LMURegressor) -> ReadoutDiagnostics:
     (the W5.9 contract, juniper-recurrence-model 0.5.0; the trailing-underscore fit-diagnostic
     convention the MLP rung already uses for ``n_epochs_`` / ``stopped_reason_``) and is ``None``
     otherwise. A readout that reports its own ``gcv_at_edge_`` wins over the derivation here.
+    ``alignment`` is the model's own read-only ``alignment`` (juniper-recurrence#247), fixed when it
+    was built.
 
     Raises:
         RuntimeError: if ``model`` has not been fitted (there is nothing resolved to read).
@@ -202,4 +233,5 @@ def readout_diagnostics(model: LMURegressor) -> ReadoutDiagnostics:
         gamma=gamma,
         gcv_at_edge=None if at_edge is None else bool(at_edge),
         null_model=None if null_model is None else bool(null_model),
+        alignment=model.alignment,
     )

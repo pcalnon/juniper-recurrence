@@ -102,15 +102,17 @@ def train(
                 mlp_max_epochs=req.mlp_max_epochs,
                 mlp_patience=req.mlp_patience,
                 default_ridge=settings.default_ridge,
+                alignment=req.alignment,
             )
         except ValueError as exc:
-            # Schema validation already rejects bad-knob / ridge-with-mlp combinations (422). The only
-            # ValueError reachable here is the readout='mlp' torch-capability gap — a deployment without
-            # the [torch] extra — which is a service-unavailability, not a client error.
+            # Schema validation already rejects bad-knob / ridge-with-mlp combinations and an unknown
+            # alignment (422). The only ValueError reachable here is the readout='mlp' torch-capability
+            # gap — a deployment without the [torch] extra — which is a service-unavailability, not a
+            # client error.
             logger.warning("training unavailable: readout=%r requires the [torch] extra: %s", req.readout, exc)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
-        logger.info("training start: dataset=%s split=%s windows=%s d=%s theta=%s readout=%s", descriptor["dataset_id"], descriptor.get("split"), descriptor.get("n_windows"), d, theta, req.readout or "linear")
+        logger.info("training start: dataset=%s split=%s windows=%s d=%s theta=%s readout=%s alignment=%s", descriptor["dataset_id"], descriptor.get("split"), descriptor.get("n_windows"), d, theta, req.readout or "linear", req.alignment)
         start = time.perf_counter()
         lifecycle = TrainingLifecycle(model, on_event=sink)
         result = lifecycle.run(sequence.X, sequence.y, **sequence.fit_kwargs())

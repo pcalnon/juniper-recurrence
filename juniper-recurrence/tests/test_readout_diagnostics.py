@@ -29,7 +29,7 @@ from juniper_recurrence.settings import Settings
 GCV_FLOOR = float(model_readouts._GCV_GRID[0])
 GCV_CEILING = float(model_readouts._GCV_GRID[-1])
 
-DIAGNOSTIC_KEYS = {"readout", "theta", "ridge_mode", "ridge_selected", "gamma", "gcv_at_edge", "null_model"}
+DIAGNOSTIC_KEYS = {"readout", "theta", "ridge_mode", "ridge_selected", "gamma", "gcv_at_edge", "null_model", "alignment"}
 
 
 def _client(**settings_kwargs) -> TestClient:
@@ -219,7 +219,7 @@ def test_diagnostics_block_is_json_safe_floats_and_bools() -> None:
 def test_train_response_carries_the_fits_diagnostics(fake_data) -> None:
     body = _client(api_keys=None).post("/v1/train", json={"dataset": {"dataset_id": "ds-1"}, "d": 4, "theta": 3.0, "ridge": 0.0}).json()
     assert set(body["diagnostics"]) == DIAGNOSTIC_KEYS
-    assert body["diagnostics"] == {"readout": "linear", "theta": 3.0, "ridge_mode": "fixed", "ridge_selected": 0.0, "gamma": None, "gcv_at_edge": None, "null_model": None}
+    assert body["diagnostics"] == {"readout": "linear", "theta": 3.0, "ridge_mode": "fixed", "ridge_selected": 0.0, "gamma": None, "gcv_at_edge": None, "null_model": None, "alignment": "previous"}
 
 
 def test_bare_train_request_gets_the_gcv_default_and_the_response_says_so(fake_data) -> None:
@@ -311,7 +311,7 @@ def test_openapi_publishes_the_diagnostics_block_on_both_responses() -> None:
     components = schema["components"]["schemas"]
     block = components["ReadoutDiagnostics"]
     assert set(block["properties"]) == DIAGNOSTIC_KEYS
-    assert set(block["required"]) == {"readout", "theta"}
+    assert set(block["required"]) == {"readout", "theta", "alignment"}  # alignment is always determined (#247)
     assert components["TrainResponse"]["properties"]["diagnostics"]["$ref"].endswith("/ReadoutDiagnostics")
     assert "diagnostics" in components["TrainResponse"]["required"]
     assert components["CrossValFoldModel"]["properties"]["diagnostics"]["$ref"].endswith("/ReadoutDiagnostics")
@@ -321,11 +321,15 @@ def test_openapi_publishes_the_diagnostics_block_on_both_responses() -> None:
 def test_schema_model_validates_its_fields() -> None:
     from pydantic import ValidationError
 
-    ReadoutDiagnostics(readout="linear", theta=1.0)
+    ReadoutDiagnostics(readout="linear", theta=1.0, alignment="previous")
     with pytest.raises(ValidationError):
-        ReadoutDiagnostics(readout="linear", theta=0.0)  # theta must be positive
+        ReadoutDiagnostics(readout="linear", theta=0.0, alignment="previous")  # theta must be positive
     with pytest.raises(ValidationError):
-        ReadoutDiagnostics(readout="linear", theta=1.0, ridge_mode="auto")
+        ReadoutDiagnostics(readout="linear", theta=1.0, ridge_mode="auto", alignment="previous")
+    with pytest.raises(ValidationError):
+        ReadoutDiagnostics(readout="linear", theta=1.0)  # #247: the fit's alignment is always reported
+    with pytest.raises(ValidationError):
+        ReadoutDiagnostics(readout="linear", theta=1.0, alignment="next")
 
 
 # --- the train CLI prints the same block --------------------------------------------------------
@@ -344,3 +348,4 @@ def test_cli_train_prints_the_readout_block(monkeypatch, synthetic_npz_arrays, c
     assert "  readout: linear" in out
     assert "  ridge_mode: gcv" in out
     assert "  theta: " in out
+    assert "  alignment: previous" in out  # #247: the default drive, printed like the rest of the block
