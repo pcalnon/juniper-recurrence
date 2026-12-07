@@ -134,7 +134,7 @@ def crossval(
             logger.warning("cross-validation unavailable: readout=%r requires the [torch] extra: %s", req.readout, exc)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
-        logger.info("cross-validation start: dataset=%s folds=%s scheme=%s d=%s theta=%s readout=%s alignment=%s", descriptor["dataset_id"], len(folds), req.scheme, d, theta, req.readout or "linear", req.alignment)
+        logger.info("cross-validation start: dataset=%s folds=%s scheme=%s d=%s theta=%s readout=%s", descriptor["dataset_id"], len(folds), req.scheme, d, theta, req.readout or "linear")
         logger.info("cross-validation folding: pool=%s lookback=%d embargo=%d embargo_days=%s grouped=%s ordered=%s n_entities=%s dropped_label_availability=%d dropped_embargo_days=%d", POOL_SPLIT, spec.lookback, spec.embargo, spec.embargo_days, spec.grouped, spec.ordered, spec.n_entities, spec.dropped_label_availability, spec.dropped_embargo_days)
         start = time.perf_counter()
         # W5.10: the executor returns metrics only and discards each fold's model, and the factory

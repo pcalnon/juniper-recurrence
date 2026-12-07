@@ -112,7 +112,7 @@ def train(
             logger.warning("training unavailable: readout=%r requires the [torch] extra: %s", req.readout, exc)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
-        logger.info("training start: dataset=%s split=%s windows=%s d=%s theta=%s readout=%s alignment=%s", descriptor["dataset_id"], descriptor.get("split"), descriptor.get("n_windows"), d, theta, req.readout or "linear", req.alignment)
+        logger.info("training start: dataset=%s split=%s windows=%s d=%s theta=%s readout=%s", descriptor["dataset_id"], descriptor.get("split"), descriptor.get("n_windows"), d, theta, req.readout or "linear")
         start = time.perf_counter()
         lifecycle = TrainingLifecycle(model, on_event=sink)
         result = lifecycle.run(sequence.X, sequence.y, **sequence.fit_kwargs())

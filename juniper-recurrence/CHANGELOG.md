@@ -27,8 +27,8 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
     0.030 for four scale-free inputs, but took raw level inputs to -295,856 and returns to -208,059 on the next-day
     return.
   - `ReadoutDiagnostics.alignment` (required): the alignment the fit used, read off the fitted model, on the
-    `/v1/train` response, on each fold of `/v1/crossval` and in the CLI's `Readout:` print. The train and crossval
-    start logs name it too.
+    `/v1/train` response, on each fold of `/v1/crossval` and in the CLI's `Readout:` print. The routes'
+    `training diagnostics` and `cross-validation diagnostics` log lines carry it with the rest of the block.
   - The CLI's `train --alignment {previous,current}`, and an `alignment` key in the experiment YAML's `train:` block
     (W-11: an explicit flag wins). A YAML value skips argparse's choices; the model refuses a bad one, and the CLI
     exits 2.
