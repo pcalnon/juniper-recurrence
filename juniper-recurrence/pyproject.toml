@@ -72,7 +72,11 @@ dependencies = [
     # Floor raised to 0.7.1 (2026-10-10), the security patch: a non-ASCII X-API-Key is a 401,
     # not a 500 whose Sentry event could carry the real key, and FailedAuthThrottle.check()
     # no longer adds a table entry for every unseen client address.
-    "juniper-service-core>=0.7.1,<0.8.0",
+    # Floor raised to 0.7.2 (0.9.0, 2026-12-08; ruling 1 of 2026-11-09, R19 of juniper-ml's
+    # R-OBS-SC-2 follow-ups): the image lock has pinned 0.7.2 since #233, and 0.7.2 rounds the
+    # default FailedAuthThrottle's Retry-After up instead of truncating it. The SecurityMiddleware
+    # that app.py adds builds that throttle, which acts only when API keys are configured.
+    "juniper-service-core>=0.7.2,<0.8.0",
     # Floor raised to 0.3.0 (2026-11-04). _folds.build_folds, which cuts the folds of every POST /v1/crossval,
     # passes groups= to walk_forward_folds on every call (None for a keyless series), and groups= first
     # shipped in model-core 0.3.0. Under the old >=0.2.0 floor an env holding 0.2.0 passed pip check while
@@ -106,7 +110,11 @@ observability = [
     # so the bare package would ModuleNotFoundError at /metrics scrape time (mirrors
     # juniper-data's observability extra). Floor 0.4.1 (2026-10-10), the security patch:
     # configure_sentry no longer sends frame-local variables, which could hold the real key.
-    "juniper-observability[prometheus]>=0.4.1,<0.5.0",
+    # Floor 0.4.2 (0.9.0, 2026-12-08; ruling 1 of 2026-11-09, R19): configure_sentry scrubs
+    # transactions, parsed cookies and four more credential headers. This app never configures
+    # Sentry, so the floor is consistency with the image lock (0.4.2 since #233) and the sibling
+    # services.
+    "juniper-observability[prometheus]>=0.4.2,<0.5.0",
 ]
 # Rung 2b torch MLP readout over the HTTP API / CLI (DP-3 P3). ``readout="mlp"`` needs torch at
 # runtime; it is optional (~GB) so deployments that never select the MLP readout stay torch-free —

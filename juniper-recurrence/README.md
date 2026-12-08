@@ -4,7 +4,7 @@
 **Application**: juniper-recurrence (FastAPI + CLI service)
 **Author**: Paul Calnon
 **License**: MIT License
-**Version**: 0.2.0
+**Version**: 0.9.0
 
 FastAPI + CLI service that wraps the Δt-native Legendre Memory Unit regressor
 ([`juniper-recurrence-model`](https://github.com/pcalnon/juniper-recurrence)) on the
@@ -268,12 +268,15 @@ its tag passed its TestPyPI jobs, and rung 2 on the release run re-uploads a bui
 jobs** on the dispatch run instead, within 30 days of it.
 
 **Each rung acts on the workflow file as of the tag.** A tag cut before the one-artifact publish change merged
-(juniper-recurrence#236, 2026-11-15), every release so far included, has the old workflow: no republish job,
-`skip-existing` on both uploads, no sha256 check, a rebuild on every dispatch, and a 7-day artifact. Never dispatch
-such a tag: a plain dispatch would rebuild, skip the TestPyPI upload, test TestPyPI's original files and then push the
+(juniper-recurrence#236, 2026-11-15) has the old workflow: every app release before 0.9.0, every client release to
+0.3.1 and every model release to 0.6.0. That workflow has no republish job, no sha256 check, a rebuild on every
+dispatch and a 7-day artifact; from app 0.3.0, client 0.3.0 and model 0.2.0 on, both uploads also set `skip-existing`
+(the earlier tags' runs fired on the tag push and set none). Never dispatch such a tag: where `skip-existing` is set,
+a plain dispatch would rebuild, skip the TestPyPI upload, test TestPyPI's original files and then push the
 rebuild to PyPI (the juniper-ci-tools 0.9.1 defect, which "Re-run all jobs" caused there). For such a tag, use **Re-run
 failed jobs** on its release run within 7 days of it; otherwise cut a new patch version. A tag cut after #236 and before
-this change runs rung 1 without the check of the release run's TestPyPI jobs.
+juniper-recurrence#241 (2026-11-26) would run rung 1 without the check of the release run's TestPyPI jobs; no tag was
+cut in that window.
 
 ## Ecosystem
 
