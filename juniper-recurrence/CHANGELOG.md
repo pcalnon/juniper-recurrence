@@ -9,6 +9,8 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Added
 
 - **An opt-in input `alignment` on `POST /v1/train`, `POST /v1/crossval` and the `train` CLI, reported in every
