@@ -4,8 +4,8 @@
 **Repository**: pcalnon/juniper-recurrence
 **Author**: Paul Calnon
 **License**: MIT License
-**Version**: 0.8.1
-**Last Updated**: 2026-12-05
+**Version**: 0.9.0
+**Last Updated**: 2026-12-08
 
 ---
 
@@ -42,7 +42,7 @@ It is a live **4-sub-project monorepo** — a FastAPI + CLI application, its mod
 
 | Sub-project | Directory | PyPI package | Version |
 |---|---|---|---|
-| Application (FastAPI + CLI service) | `juniper-recurrence/` | `juniper-recurrence` | 0.8.1 |
+| Application (FastAPI + CLI service) | `juniper-recurrence/` | `juniper-recurrence` | 0.9.0 |
 | Model core (Δt-native LMU + `LMURegressor`) | `juniper-recurrence-model/` | `juniper-recurrence-model` | 0.8.0 |
 | HTTP client | `juniper-recurrence-client/` | `juniper-recurrence-client` | 0.3.1 |
 | Benchmark / evaluation harness | `bench/` | _(not a package)_ | n/a |
@@ -118,7 +118,7 @@ juniper-recurrence/
 - Python >= 3.12; line length 512 (ruff); pytest + ≥80% coverage target (CI gates each package at 90%).
 - Package naming: `-core` = genuinely shared abstraction (homed in juniper-ml); `juniper-<model>-model` = model-specific core (homed here). This repo's core is therefore `juniper-recurrence-model`.
 - Dataset capability belongs to `juniper-data`; this repo never generates or vendors datasets (the `data/` path is gitignored). The `bench/` harness pulls datasets through `juniper-data` / `juniper-data-client`.
-- Observability via `juniper-observability` (`[prometheus]>=0.4.0` for the app's `/metrics`; `>=0.3.1` for the client). Imports are guarded — the app and client run without the extra installed.
+- Observability via `juniper-observability` (`[prometheus]>=0.4.2` for the app's `/metrics`; `>=0.3.1` for the client). Imports are guarded — the app and client run without the extra installed.
 - Independent publish per package: the app on `juniper-recurrence-v*` tags, the model on `juniper-recurrence-model-v*` tags, the client on `juniper-recurrence-client-v*` tags (every Release fires all three publishers; each build job's tag-prefix guard skips a sibling's tag). TestPyPI-first, then PyPI, via OIDC trusted publishing. Each run builds once; both indexes get those files, checked by sha256. Never "Re-run all jobs" on a publish run; recovery ladder: `juniper-recurrence/README.md` § Publishing.
 
 ### Temporary files: `tmp/`, never `/tmp` (mandatory)
@@ -247,4 +247,4 @@ Rollout and rationale: [juniper-ml#434](https://github.com/pcalnon/juniper-ml/is
 
 ## Status
 
-Live monorepo: the application (`juniper-recurrence` 0.3.0), the model core (`juniper-recurrence-model` 0.2.0), and the HTTP client (`juniper-recurrence-client` 0.2.0) are all published to PyPI, plus the `bench/` evaluation harness. The Δt-native LMU memory unit (the C1-clean Approach-C core) and `LMURegressor` pass `juniper-model-core`'s conformance kit; the app exposes the train / predict / model / dataset / cross-validation HTTP surface on the shared `juniper-service-core` framework.
+Live monorepo: the application, the model core and the HTTP client (versions in the table above) are all published to PyPI, plus the `bench/` evaluation harness. The Δt-native LMU memory unit (the C1-clean Approach-C core) and `LMURegressor` pass `juniper-model-core`'s conformance kit; the app exposes the train / predict / model / dataset / cross-validation HTTP surface on the shared `juniper-service-core` framework.
