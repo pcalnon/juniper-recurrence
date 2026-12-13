@@ -211,3 +211,45 @@ def test_timeout_error_reports_effective_timeout() -> None:
     responses.add(responses.POST, f"{BASE_URL}/v1/train", body=requests.exceptions.Timeout("slow"))
     with pytest.raises(JuniperRecurrenceTimeoutError, match=r"after 120s"):
         _client(timeout=30).train(name="equities", timeout=120)
+
+
+_TRAIN_OK = {"final_metrics": {}, "n_epochs": 1, "stopped_reason": None, "dataset": {}}
+_CROSSVAL_OK = {"task_type": "regression", "n_folds": 2, "folds": [], "eval_aggregate": {}, "eval_std": {}, "dataset": {}}
+
+
+@responses.activate
+def test_train_forwards_alignment() -> None:
+    # The memory's input alignment, which juniper-recurrence 0.9.0 takes on POST /v1/train (#247, #267).
+    responses.add(responses.POST, f"{BASE_URL}/v1/train", json=_TRAIN_OK, status=200)
+    _client().train(name="equities", alignment="current")
+    sent = json.loads(responses.calls[0].request.body)
+    assert sent["alignment"] == "current"
+
+
+@responses.activate
+def test_crossval_forwards_alignment() -> None:
+    responses.add(responses.POST, f"{BASE_URL}/v1/crossval", json=_CROSSVAL_OK, status=200)
+    _client().crossval(generator="equities_seq", n_folds=2, alignment="current")
+    sent = json.loads(responses.calls[0].request.body)
+    assert sent["alignment"] == "current"
+
+
+@responses.activate
+def test_an_explicit_previous_alignment_is_sent() -> None:
+    # Given, it is sent even when it equals the service's default: the caller asked for it by name.
+    responses.add(responses.POST, f"{BASE_URL}/v1/train", json=_TRAIN_OK, status=200)
+    responses.add(responses.POST, f"{BASE_URL}/v1/crossval", json=_CROSSVAL_OK, status=200)
+    _client().train(name="equities", alignment="previous")
+    _client().crossval(generator="equities_seq", n_folds=2, alignment="previous")
+    assert [json.loads(call.request.body)["alignment"] for call in responses.calls] == ["previous", "previous"]
+
+
+@responses.activate
+def test_alignment_is_omitted_by_default() -> None:
+    # Omitted, the key is not sent, so the service's own default applies (as with every earlier client).
+    responses.add(responses.POST, f"{BASE_URL}/v1/train", json=_TRAIN_OK, status=200)
+    responses.add(responses.POST, f"{BASE_URL}/v1/crossval", json=_CROSSVAL_OK, status=200)
+    _client().train(name="equities")
+    _client().crossval(generator="equities_seq", n_folds=2)
+    assert all("alignment" not in json.loads(call.request.body) for call in responses.calls)
+    assert len(responses.calls) == 2
