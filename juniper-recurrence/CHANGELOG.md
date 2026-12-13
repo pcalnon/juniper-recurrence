@@ -9,6 +9,13 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ## [Unreleased]
 
+### Changed
+
+- **The README, which is this package's PyPI description, no longer carries a `**Version**` line**
+  (pcalnon/juniper-ml#2944). Nothing moved the line when a release was cut, so PyPI showed `**Version**: 0.2.0` on
+  every release page from 0.3.0 to 0.8.1; the 0.9.0 cut set it by hand. PyPI shows the version beside the
+  description, so the line is dropped rather than kept in step (the Overtoad's ruling of 2026-12-12).
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
