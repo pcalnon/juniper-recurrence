@@ -8,6 +8,15 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+### Added
+
+- **`train` and `crossval` take `alignment`, the memory's input alignment that juniper-recurrence 0.9.0's
+  `POST /v1/train` and `POST /v1/crossval` accept** (#267, the client half of #247). `"previous"` or
+  `"current"`; it is sent only when given, so an omitted `alignment` leaves the service's default
+  (`"previous"`) in force, as every earlier client did. A service older than 0.9.0 drops the key, because its
+  request models ignore keys they do not define, and fits `"previous"`; from 0.9.0 the response's
+  `diagnostics["alignment"]` (each fold's, on `crossval`) reports the alignment used, so a caller can check it.
+
 ## [0.3.1] - 2026-10-26
 
 ### Fixed

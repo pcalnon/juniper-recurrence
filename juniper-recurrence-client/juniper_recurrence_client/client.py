@@ -406,6 +406,7 @@ class JuniperRecurrenceClient:
         mlp_lr: Optional[float] = None,
         mlp_max_epochs: Optional[int] = None,
         mlp_patience: Optional[int] = None,
+        alignment: Optional[Literal["previous", "current"]] = None,
         timeout: Optional[float] = None,
     ) -> dict[str, Any]:
         """``POST /v1/train`` — synchronously fit the LMU regressor on a dataset split.
@@ -421,6 +422,14 @@ class JuniperRecurrenceClient:
         juniper-recurrence 0.6.0 and ``diagnostics`` with 0.7.0; the body is returned as served,
         so an older service simply omits them.
         Raises :class:`JuniperRecurrenceConflictError` (409) if a run is already in progress.
+
+        ``alignment`` is the memory's input alignment (juniper-recurrence#247): ``"previous"`` holds
+        each interval's starting observation, the drive of every release before 0.9.0, and
+        ``"current"`` its ending observation. Omitted (the default), the key is not sent and the
+        service's default, ``"previous"``, applies. juniper-recurrence 0.9.0 is the first service
+        that reads it, and reports the alignment the fit used as ``diagnostics["alignment"]``. An
+        older service drops a key its request model does not define, so the fit silently stays
+        ``"previous"``: compare ``diagnostics["alignment"]`` (absent before 0.9.0) with what you asked for.
 
         ``timeout`` overrides the client-wide request timeout for this call alone —
         the fit runs inside the request, so a larger dataset legitimately needs more
@@ -450,6 +459,8 @@ class JuniperRecurrenceClient:
             body["mlp_max_epochs"] = mlp_max_epochs
         if mlp_patience is not None:
             body["mlp_patience"] = mlp_patience
+        if alignment is not None:
+            body["alignment"] = alignment
         request_kwargs: dict[str, Any] = {"json": body}
         if timeout is not None:
             request_kwargs["timeout"] = timeout
@@ -517,6 +528,7 @@ class JuniperRecurrenceClient:
         mlp_lr: Optional[float] = None,
         mlp_max_epochs: Optional[int] = None,
         mlp_patience: Optional[int] = None,
+        alignment: Optional[Literal["previous", "current"]] = None,
         timeout: Optional[float] = None,
     ) -> dict[str, Any]:
         """``POST /v1/crossval`` — synchronous walk-forward cross-validation over the dataset.
@@ -542,6 +554,11 @@ class JuniperRecurrenceClient:
         ``n_folds`` and the train windows dropped by the label-availability rule and by
         ``embargo_days`` (``dropped_label_availability`` / ``dropped_embargo_days``).
         ``scheme`` is ``"expanding"`` or ``"rolling"``. Raises 409 if a CV run is already running.
+
+        ``alignment`` is the memory's input alignment for every fold's model, as on :meth:`train`:
+        omitted, it is not sent and the service's default, ``"previous"``, applies. From
+        juniper-recurrence 0.9.0 each fold's ``diagnostics["alignment"]`` reports the one it used; an
+        older service drops the key and fits ``"previous"``.
 
         ``timeout`` overrides the client-wide request timeout for this call alone —
         ``n_folds`` sequential fits run inside the request, multiplying the single-fit
@@ -579,6 +596,8 @@ class JuniperRecurrenceClient:
             body["mlp_max_epochs"] = mlp_max_epochs
         if mlp_patience is not None:
             body["mlp_patience"] = mlp_patience
+        if alignment is not None:
+            body["alignment"] = alignment
         request_kwargs: dict[str, Any] = {"json": body}
         if timeout is not None:
             request_kwargs["timeout"] = timeout

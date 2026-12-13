@@ -42,6 +42,10 @@ client = JuniperRecurrenceClient("http://localhost:8211", api_key="…")
 # Train the LMU regressor on a dataset (by id / name / generator)
 client.train(name="equities", d=16)
 
+# The memory's input alignment (juniper-recurrence 0.9.0): "previous" (the service default) or
+# "current". An older service ignores the key; diagnostics["alignment"] says what the fit used.
+client.train(name="equities", d=16, alignment="current")
+
 # Predict — inline X with Δt, or a dataset reference
 client.predict(dataset_id="ds-1")
 
@@ -61,10 +65,10 @@ client.is_ready()         # readiness probe
 
 | Method | Endpoint |
 |--------|----------|
-| `train(*, dataset_id / name / generator, params, split, d, theta, ridge, readout, rff_*, mlp_*)` | `POST /v1/train` |
+| `train(*, dataset_id / name / generator, params, split, d, theta, ridge, readout, rff_*, mlp_*, alignment)` | `POST /v1/train` |
 | `training_status()` | `GET /v1/training/status` |
 | `predict(*, X / dt / target_dt / seq_lengths, or a dataset ref)` | `POST /v1/predict` |
-| `crossval(*, n_folds, scheme, embargo, min_train, dataset ref, d, theta, ridge, readout, rff_*, mlp_*)` | `POST /v1/crossval` |
+| `crossval(*, n_folds, scheme, embargo, min_train, dataset ref, d, theta, ridge, readout, rff_*, mlp_*, alignment)` | `POST /v1/crossval` |
 | `crossval_status()` | `GET /v1/crossval/status` |
 | `get_model()` | `GET /v1/model` |
 | `get_dataset()` | `GET /v1/dataset` |
