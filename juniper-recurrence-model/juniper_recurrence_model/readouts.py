@@ -31,7 +31,7 @@ model's ``random_seed`` — fixed across folds, never from a module-global RNG.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Literal, Protocol
 
 import numpy as np
@@ -212,7 +212,17 @@ def _gcv_select(features: np.ndarray, y: np.ndarray) -> _GCVSelection:
     only while the features stay bounded. They do not always: one standardised equities fold scored
     r² −3.9e13 at λ = 1,000 against −0.00017 for the intercept-only fit (juniper-ml
     ``notes/JUNIPER_2026-12-01_JUNIPER-RECURRENCE_LMU-EQUITIES-SKILL-STUDY.md`` C.3, E.1).
+
+    **A 1-D ``y`` is one target (juniper-recurrence#253).** It is selected as the column ``y[:, None]``
+    and its coefficient comes back 1-D, ``(p + 1,)`` for ``p`` feature columns, as the fixed-``ridge``
+    solves return it, so the readout predicts ``(n,)``. Through 0.8.0 its projections broadcast against
+    the per-component shrinkage: the RSS summed over every pair of components, so the selected λ was not
+    the column's, the coefficient came back ``(p + 1, rank)``, and from 0.7.0 a null-model selection
+    raised ``IndexError``.
     """
+    if y.ndim == 1:
+        selection = _gcv_select(features, y[:, None])
+        return replace(selection, coef=selection.coef[:, 0])
     n = features.shape[0]
     feat_mean = features.mean(axis=0)
     y_mean = y.mean(axis=0)

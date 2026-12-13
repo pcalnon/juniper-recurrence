@@ -8,6 +8,21 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A 1-D `y` on the `ridge="gcv"` path is fitted as one target, as the fixed-`ridge` solves fit it**
+  (juniper-recurrence#253, item 3). `LinearReadout(ridge="gcv")` and `RFFReadout(ridge="gcv")` now fit a 1-D `y` as
+  the column `y[:, None]`, return a 1-D coefficient, `(p + 1,)`, and predict `(n,)`. On a null-model selection and on
+  a grid-point one, the result is the 2-D fit's column, bit for bit. Before:
+  - From 0.7.0 (#251), a null-model selection raised `IndexError: invalid index to scalar variable.`
+  - Since `ridge="gcv"` arrived in 0.1.3, a grid-point selection broadcast the projections against the per-component
+    shrinkage. The RSS summed over every pair of components, so the selected λ was not the column's: 0.00039 against
+    0.0065 for the linear readout on the new tests' signal fixture, and 6.8e-05 against 0.019 for the RFF readout.
+    The coefficient came back `(p + 1, rank)` and the predictions `(n, rank)`.
+  - `LMURegressor` always passes a 2-D `y`, so a model, and the service, never reached this path.
+  - The other two items of #253, the persisted selection mode and the joint multi-output null decision, are
+    unchanged.
+
 ## [0.8.0] - 2026-12-05
 
 ### Added

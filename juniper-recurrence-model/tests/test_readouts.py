@@ -268,6 +268,48 @@ def test_a_null_model_rff_fit_predicts_the_train_mean():
     np.testing.assert_array_equal(ro.predict(M, extra), np.full((M.shape[0], 1), y.mean(axis=0)))
 
 
+# --- juniper-recurrence#253: a 1-D y is one target, selected as y[:, None] and returned 1-D -----
+
+
+def _signal_block():
+    """A linear target with little noise: an interior grid point wins, not the null model."""
+    M, extra, rng = _block(n=200, p=16, k=1, seed=3)
+    design = np.concatenate([M, extra, np.ones((200, 1))], axis=1)
+    return M, extra, design @ rng.normal(size=(design.shape[1], 1)) + 0.1 * rng.normal(size=(200, 1))
+
+
+_SELECTIONS = pytest.mark.parametrize("make_block, null_model", [(_noise_block, True), (_signal_block, False)], ids=["null-model", "grid-point"])
+
+
+@_SELECTIONS
+def test_gcv_select_selects_a_1d_y_as_its_single_column(make_block, null_model):
+    """Before the fix a null-model selection raised IndexError, and a grid point won on an RSS summed over every pair of components."""
+    M, extra, y = make_block()
+    features = np.concatenate([M, extra], axis=1)
+    column = _gcv_select(features, y)
+    assert column.null_model is null_model, "this fixture must make that selection, or the comparison below covers the other path only"
+    flat = _gcv_select(features, y[:, 0])
+    assert flat.coef.shape == (features.shape[1] + 1,)
+    np.testing.assert_array_equal(flat.coef, column.coef[:, 0])
+    assert (flat.ridge, flat.gcv_best, flat.gcv_null, flat.at_edge, flat.null_model) == (column.ridge, column.gcv_best, column.gcv_null, column.at_edge, column.null_model)
+
+
+@_SELECTIONS
+@pytest.mark.parametrize("make", [lambda ridge: LinearReadout(ridge=ridge), lambda ridge: RFFReadout(n_features_out=32, ridge=ridge)], ids=["linear", "rff"])
+def test_a_gcv_readout_predicts_a_1d_y_as_the_fixed_ridge_solves_do(make, make_block, null_model):
+    """Both GCV rungs, on either selection: the 2-D fit's column, in the shape a fixed ridge returns, ``(n,)``."""
+    M, extra, y = make_block()
+    column, flat, fixed = make("gcv"), make("gcv"), make(1.0)
+    column.fit(M, extra, y, random_seed=0)
+    assert column.null_model_ is null_model, "this fixture must make that selection, or the comparison below covers the other path only"
+    flat.fit(M, extra, y[:, 0], random_seed=0)
+    assert (flat.ridge, flat.gcv_at_edge_, flat.null_model_) == (column.ridge, column.gcv_at_edge_, column.null_model_)
+    predicted = flat.predict(M, extra)
+    np.testing.assert_array_equal(predicted, column.predict(M, extra)[:, 0])
+    fixed.fit(M, extra, y[:, 0], random_seed=0)
+    assert predicted.shape == fixed.predict(M, extra).shape == (M.shape[0],)
+
+
 # --- W5.8 (B): the linear rung standardises the memory block on the train fold when ridge != 0 ---
 
 
