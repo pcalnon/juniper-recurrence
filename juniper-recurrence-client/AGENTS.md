@@ -4,8 +4,8 @@
 **Repository**: pcalnon/juniper-recurrence
 **Author**: Paul Calnon
 **License**: MIT License
-**Version**: 0.3.1
-**Last Updated**: 2026-11-26
+**Version**: 0.4.0
+**Last Updated**: 2026-12-20
 
 ---
 
