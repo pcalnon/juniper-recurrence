@@ -8,6 +8,8 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-20
+
 ### Fixed
 
 - **A 1-D `y` on the `ridge="gcv"` path is fitted as one target, as the fixed-`ridge` solves fit it**
