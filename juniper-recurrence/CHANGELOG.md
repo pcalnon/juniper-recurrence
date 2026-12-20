@@ -9,6 +9,8 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-20
+
 ### Changed
 
 - **The README, which is this package's PyPI description, no longer carries a `**Version**` line**
