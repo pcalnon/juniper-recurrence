@@ -8,6 +8,8 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
 ### Added
 
 - **`train` and `crossval` take `alignment`, the memory's input alignment that juniper-recurrence 0.9.0's
