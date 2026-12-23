@@ -17,7 +17,10 @@
 #    independently. Mirrors juniper-ml/security-scan.yml. Closes audit finding CI-3
 #    (the repo ships three PyPI packages with no dependency scanning). --skip-editable
 #    avoids the PEP 660 editable-self-install pip-audit failure (the local package is
-#    not on PyPI); every real third-party dependency is still audited.
+#    not on PyPI); every real third-party dependency is still audited. --strict is
+#    deliberately omitted (as in juniper-ml ci.yml's pip-audit step): pip-audit counts
+#    the skipped editable install as a dependency-collection failure, and --strict
+#    turns that into exit 1 on every run. A real vulnerability still exits 1.
 #
 #####################################################################################################################################################################################################
 
@@ -59,4 +62,4 @@ jobs:
           pip install -e .
 
       - name: Run pip-audit (dependency vulnerabilities)
-        run: pip-audit --strict --desc on --skip-editable
+        run: pip-audit --desc on --skip-editable
