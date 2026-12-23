@@ -8,6 +8,8 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
 ### Added
 
 - **`train` and `crossval` take `alignment`, the memory's input alignment that juniper-recurrence 0.9.0's
@@ -16,6 +18,9 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
   (`"previous"`) in force, as every earlier client did. A service older than 0.9.0 drops the key, because its
   request models ignore keys they do not define, and fits `"previous"`; from 0.9.0 the response's
   `diagnostics["alignment"]` (each fold's, on `crossval`) reports the alignment used, so a caller can check it.
+  juniper-ml 0.11.6, the latest juniper-ml release, caps this package at `<0.4.0` under its `[recurrence]` extra
+  (and so `[all]`), so `pip install -U "juniper-ml[recurrence]"` keeps 0.3.1; install `juniper-recurrence-client`
+  directly for 0.4.0 until a juniper-ml release moves the cap.
 
 ## [0.3.1] - 2026-10-26
 
