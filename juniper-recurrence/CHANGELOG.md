@@ -9,6 +9,21 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-24
+
+### Changed
+
+- **The app installs beside juniper-cascor 0.15.0: the `juniper-service-core` range is `>=0.7.2,<0.9.0`** (was
+  `>=0.7.2,<0.8.0`; juniper-recurrence#279). juniper-cascor 0.15.0 requires `juniper-service-core>=0.8.0,<0.9.0`, so
+  pip refused this app's 0.9.1 and cascor 0.15.0 in one environment. No application code changed.
+  - **What 0.8 changes here.** Its `create_app`, which builds this app, passes `telemetry=` with every one of FastAPI's
+    native OpenTelemetry switches off. The app uses no OpenTelemetry. On FastAPI 0.142 or later, a deployment that
+    had FastAPI instrument the app, through a registered OpenTelemetry provider or its auto-configuration, loses that
+    with service-core 0.8. Below 0.142 nothing changes.
+  - The app's suite passes with service-core 0.8.0 and FastAPI 0.168.4 installed (606 passed, Python 3.13).
+  - The floor and the image lock stay at 0.7.2, so the image does not change service-core. A plain
+    `pip install -U juniper-recurrence` leaves an installed 0.7.2 in place, which the range still admits.
+
 ## [0.9.1] - 2026-12-20
 
 ### Changed
