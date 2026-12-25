@@ -5,9 +5,9 @@
 # MD029/ol-prefix: Allow any ordered list prefix style
 ol-prefix: false
 
-# MD013/line-length: Match Juniper ecosystem 512-char line length
+# MD013/line-length: Juniper ecosystem Markdown line length, 1024 characters (code linters stay at 512)
 line-length:
-  line_length: 512
+  line_length: 1024
 
 # MD046/code-block-style: Allow consistent code block style
 code-block-style: consistent

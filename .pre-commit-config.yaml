@@ -163,7 +163,7 @@ repos:
 
   # ═══════════════════════════════════════════════════════════════════════════
   # Markdown Linting - markdownlint
-  # Config in .markdownlint.yaml (line-length 512). Closes PC-5 (md).
+  # Config in .markdownlint.yaml (line-length 1024). Closes PC-5 (md).
   # ═══════════════════════════════════════════════════════════════════════════
   - repo: https://github.com/igorshubovych/markdownlint-cli
     rev: v0.42.0
