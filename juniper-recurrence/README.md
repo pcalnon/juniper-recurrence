@@ -152,6 +152,13 @@ All settings read the `JUNIPER_RECURRENCE_` environment namespace (e.g.
 (`JUNIPER_RECURRENCE_API_KEYS_FILE`, `JUNIPER_DATA_API_KEY_FILE`). When no API keys
 are configured, authentication is disabled (open access — development default).
 
+An experiment YAML (`serve --config PATH` or `train --config PATH`, which set
+`JUNIPER_RECURRENCE_CONFIG_FILE`) can also supply settings through its `service:` block. A value
+resolves in this order: constructor arguments, then environment variables and `_FILE` secrets, then
+the YAML's `service:` block, then the defaults. An exported `JUNIPER_RECURRENCE_*` variable
+therefore wins over the same key in the YAML, and the YAML never overrides a secret the
+environment sets. `host`, `port` and `juniper_data_url` are refused in the YAML.
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `JUNIPER_RECURRENCE_HOST` | `0.0.0.0` | Bind host (container default; `127.0.0.1` locally). |

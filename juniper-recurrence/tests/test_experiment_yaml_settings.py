@@ -1,7 +1,8 @@
 """Tests for the experiment YAML config layer (Wave 3.3 -- CLI experimentation plan SS5.1/SS5.2/SS5.6).
 
 ``ExperimentYamlSettingsSource`` projects ONLY the experiment YAML's ``service:`` block
-into ``Settings`` (YAML > env in the SS5.1 precedence), validating fail-loud: unknown
+into ``Settings`` below env (init > env and ``_FILE`` secrets > YAML > defaults: the Overtoad's
+2026-12-26 ruling, which reversed SS5.1's YAML-over-env order), validating fail-loud: unknown
 top-level blocks, ``schema_version``, unknown ``service:`` keys (the model is
 ``extra="ignore"``, so silent dropping must be impossible), and the launcher-owned
 infra keys ``host``/``port``/``juniper_data_url`` (SS5.6 rule 6). The layer is inert
@@ -49,28 +50,37 @@ def _write_yaml(tmp_path, body):
 
 
 class TestExperimentYamlLayer:
-    """SS5.1 precedence + inertness."""
+    """Precedence (init > env > YAML > defaults) + inertness."""
 
     def test_inert_without_env_var(self, monkeypatch):
         monkeypatch.delenv("JUNIPER_RECURRENCE_CONFIG_FILE", raising=False)
         monkeypatch.setenv("JUNIPER_RECURRENCE_LOG_LEVEL", "WARNING")
         assert Settings().log_level == "WARNING"
 
-    def test_yaml_beats_env(self, tmp_path, monkeypatch):
-        path = _write_yaml(tmp_path, _BASE_YAML)
-        monkeypatch.setenv("JUNIPER_RECURRENCE_CONFIG_FILE", str(path))
-        monkeypatch.setenv("JUNIPER_RECURRENCE_LOG_LEVEL", "ERROR")
-        monkeypatch.setenv("JUNIPER_RECURRENCE_RATE_LIMIT_ENABLED", "true")
-        settings = Settings()
-        assert settings.log_level == "DEBUG"
-        assert settings.log_format == "json"
-        assert settings.rate_limit_enabled is False
-        assert settings.default_d == 32
+    # Each field takes a different value from each layer (default, YAML, env, init), so every
+    # adjacent pair is told apart: init over env, env over YAML, YAML over the default.
+    _LAYERS = {
+        # field: (default, YAML value, env value as written, env value parsed, init value)
+        "log_level": ("INFO", "DEBUG", "ERROR", "ERROR", "WARNING"),
+        "rate_limit_enabled": (True, False, "true", True, False),
+        "default_d": (16, 32, "48", 48, 64),
+    }
 
-    def test_init_kwargs_beat_yaml(self, tmp_path, monkeypatch):
-        path = _write_yaml(tmp_path, _BASE_YAML)
+    @pytest.mark.parametrize("field", sorted(_LAYERS))
+    @pytest.mark.parametrize("winner", ["init over env", "env over yaml", "yaml over default"])
+    def test_precedence_init_env_yaml_default(self, tmp_path, monkeypatch, field, winner):
+        default, yaml_value, env_raw, env_value, init_value = self._LAYERS[field]
+        path = _write_yaml(tmp_path, f"schema_version: 1\nservice:\n  {field}: {str(yaml_value).lower() if isinstance(yaml_value, bool) else yaml_value}\n")
         monkeypatch.setenv("JUNIPER_RECURRENCE_CONFIG_FILE", str(path))
-        assert Settings(log_level="WARNING").log_level == "WARNING"
+        assert Settings.model_fields[field].default == default
+        if winner == "yaml over default":
+            assert getattr(Settings(), field) == yaml_value
+            return
+        monkeypatch.setenv(f"JUNIPER_RECURRENCE_{field.upper()}", env_raw)
+        if winner == "env over yaml":
+            assert getattr(Settings(), field) == env_value
+        else:
+            assert getattr(Settings(**{field: init_value}), field) == init_value
 
     def test_env_still_wins_for_unprojected_fields(self, tmp_path, monkeypatch):
         path = _write_yaml(tmp_path, _BASE_YAML)
@@ -86,6 +96,36 @@ class TestExperimentYamlLayer:
         settings = Settings()
         assert settings.port == 8210
         assert settings.default_theta is None
+
+
+class TestExperimentYamlSecrets:
+    """A secret the environment sets outranks the YAML, in its ``_FILE`` form too."""
+
+    _YAML = "schema_version: 1\nservice:\n  api_keys: yaml-key\n  juniper_data_api_key: yaml-data-key\n"
+
+    def test_yaml_secrets_apply_when_the_environment_sets_none(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("JUNIPER_RECURRENCE_CONFIG_FILE", str(_write_yaml(tmp_path, self._YAML)))
+        settings = Settings()
+        assert settings.api_keys == ["yaml-key"]
+        assert settings.juniper_data_api_key == "yaml-data-key"
+
+    def test_file_secrets_beat_the_yaml(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("JUNIPER_RECURRENCE_CONFIG_FILE", str(_write_yaml(tmp_path, self._YAML)))
+        (tmp_path / "keys").write_text("file-key\n", encoding="utf-8")
+        (tmp_path / "data-key").write_text("file-data-key\n", encoding="utf-8")
+        monkeypatch.setenv("JUNIPER_RECURRENCE_API_KEYS_FILE", str(tmp_path / "keys"))
+        monkeypatch.setenv("JUNIPER_DATA_API_KEY_FILE", str(tmp_path / "data-key"))
+        settings = Settings()
+        assert settings.api_keys == ["file-key"]
+        assert settings.juniper_data_api_key == "file-data-key"
+
+    def test_plain_secret_variables_beat_the_yaml(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("JUNIPER_RECURRENCE_CONFIG_FILE", str(_write_yaml(tmp_path, self._YAML)))
+        monkeypatch.setenv("JUNIPER_RECURRENCE_API_KEYS", "env-key")
+        monkeypatch.setenv("JUNIPER_DATA_API_KEY", "env-data-key")
+        settings = Settings()
+        assert settings.api_keys == ["env-key"]
+        assert settings.juniper_data_api_key == "env-data-key"
 
 
 class TestExperimentYamlValidation:
