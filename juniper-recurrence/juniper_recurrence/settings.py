@@ -123,11 +123,12 @@ class ExperimentYamlSettingsSource(PydanticBaseSettingsSource):
         if unknown:
             raise ExperimentConfigError(f"experiment config {self._yaml_file!r}: unknown service key(s) {', '.join(unknown)} -- Settings is extra='ignore', so an unvalidated key would be dropped silently; fix the YAML (fields include e.g. log_level, log_format, metrics_enabled, rate_limit_enabled, default_d, default_theta, default_ridge)")
 
-        service = dict(service)
-        for field, var in _SECRET_ENV_VARS.items():
-            if field in service and get_secret(var):
-                del service[field]
-                _experiment_config_logger.info("experiment config %s: service key %s ignored -- %s (or %s_FILE) is set, and a secret the operator set outranks the YAML", self._yaml_file, field, var, var)
+        # The log names neither the field nor its variable: both name a secret, and the
+        # clear-text-logging scan treats a secret's name as the secret.
+        shadowed = [field for field, var in _SECRET_ENV_VARS.items() if field in service and get_secret(var)]
+        service = {key: value for key, value in service.items() if key not in shadowed}
+        if shadowed:
+            _experiment_config_logger.info("experiment config %s: %d secret service key(s) ignored -- the environment sets them, and a secret the operator set outranks the YAML", self._yaml_file, len(shadowed))
         if service:
             _experiment_config_logger.info("experiment config %s: projecting service keys %s (env > YAML > defaults)", self._yaml_file, sorted(service))
         return service
