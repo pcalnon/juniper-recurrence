@@ -56,6 +56,11 @@ _EXPERIMENT_TOP_LEVEL_BLOCKS: frozenset = frozenset({"schema_version", "experime
 # SS5.6 rule 6 (SS5.5 comment): infrastructure is launcher-owned (CLI flags / process env)
 # and rejected outright in experiment YAML.
 _EXPERIMENT_SERVICE_FORBIDDEN_KEYS: frozenset = frozenset({"host", "port", "juniper_data_url"})
+# The secret fields and the variable each resolves through ``get_secret`` (``<VAR>_FILE``, then
+# ``<VAR>``). ``Settings._load_secrets_from_files`` fills a field from these only when no source
+# set it, so the YAML source drops a secret key the operator set this way: otherwise a YAML value
+# would shadow a mounted secret even though env outranks the YAML.
+_SECRET_ENV_VARS: dict[str, str] = {"api_keys": "JUNIPER_RECURRENCE_API_KEYS", "juniper_data_api_key": "JUNIPER_DATA_API_KEY"}
 
 _experiment_config_logger = logging.getLogger("juniper_recurrence.settings")
 
@@ -73,9 +78,11 @@ class ExperimentYamlSettingsSource(PydanticBaseSettingsSource):
     With this model's ``extra="ignore"`` every key would be dropped silently: the stock
     source would no-op the whole layer. This source parses the file once, validates
     fail-loud (unknown top-level blocks, ``schema_version``, unknown or launcher-owned
-    ``service:`` keys -- SS5.6 rules 1/2/6), and yields the ``service:`` keys so YAML
-    sits ABOVE env in the SS5.1 precedence (a run stays reproducible from its YAML even
-    in a shell with stale exported ``JUNIPER_RECURRENCE_*`` vars).
+    ``service:`` keys -- SS5.6 rules 1/2/6), and yields the ``service:`` keys. It sits BELOW
+    env and the ``_FILE`` secrets and above the field defaults (the Overtoad's ruling of
+    2026-12-26, juniper-ml logging requirements ruling C1 / LR-31; it reversed SS5.1's
+    YAML-over-env order), so an exported ``JUNIPER_RECURRENCE_*`` variable wins over the
+    same key here.
     """
 
     def __init__(self, settings_cls: type, yaml_file: str) -> None:
@@ -116,9 +123,14 @@ class ExperimentYamlSettingsSource(PydanticBaseSettingsSource):
         if unknown:
             raise ExperimentConfigError(f"experiment config {self._yaml_file!r}: unknown service key(s) {', '.join(unknown)} -- Settings is extra='ignore', so an unvalidated key would be dropped silently; fix the YAML (fields include e.g. log_level, log_format, metrics_enabled, rate_limit_enabled, default_d, default_theta, default_ridge)")
 
+        service = dict(service)
+        for field, var in _SECRET_ENV_VARS.items():
+            if field in service and get_secret(var):
+                del service[field]
+                _experiment_config_logger.info("experiment config %s: service key %s ignored -- %s (or %s_FILE) is set, and a secret the operator set outranks the YAML", self._yaml_file, field, var, var)
         if service:
-            _experiment_config_logger.info("experiment config %s: projecting service keys %s (YAML > env, SS5.1)", self._yaml_file, sorted(service))
-        return dict(service)
+            _experiment_config_logger.info("experiment config %s: projecting service keys %s (env > YAML > defaults)", self._yaml_file, sorted(service))
+        return service
 
     def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:
         if field_name in self._service_block:
@@ -138,17 +150,19 @@ class Settings(SettingsBase):
 
     @classmethod
     def settings_customise_sources(cls, settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings):
-        """CLI/init > YAML ``service:`` block > env > defaults (SS5.1; Wave 3.3).
+        """CLI/init > env (and ``_FILE`` secrets) > YAML ``service:`` block > defaults.
 
+        The Overtoad's ruling of 2026-12-26 (juniper-ml logging requirements ruling C1 /
+        LR-31: environment variables outrank configuration files) reversed the Wave 3.3
+        order, which put the YAML above env (CLI experimentation plan SS5.1, now amended).
         The YAML source is inserted only when ``JUNIPER_RECURRENCE_CONFIG_FILE`` is set,
         so the layer is inert for every existing env/compose deployment (plan risk R-4).
         (No ``.env`` tier here by design -- see the module docstring's env-file-leak note.)
         """
+        sources: list[Any] = [init_settings, env_settings, dotenv_settings, file_secret_settings]
         yaml_path = os.environ.get(_EXPERIMENT_CONFIG_ENV_VAR)
-        sources: list[Any] = [init_settings]
         if yaml_path:
             sources.append(ExperimentYamlSettingsSource(settings_cls, yaml_file=yaml_path))
-        sources += [env_settings, dotenv_settings, file_secret_settings]
         return tuple(sources)
 
     # --- service identity / bind (override SettingsBase defaults) ---------------------
@@ -255,14 +269,11 @@ class Settings(SettingsBase):
         via the field's own env binding when set.
         """
         if isinstance(data, dict):
-            if not data.get("api_keys"):
-                secret = get_secret("JUNIPER_RECURRENCE_API_KEYS")
-                if secret:
-                    data["api_keys"] = secret
-            if not data.get("juniper_data_api_key"):
-                secret = get_secret("JUNIPER_DATA_API_KEY")
-                if secret:
-                    data["juniper_data_api_key"] = secret
+            for field, var in _SECRET_ENV_VARS.items():
+                if not data.get(field):
+                    secret = get_secret(var)
+                    if secret:
+                        data[field] = secret
         return data
 
     @field_validator("api_keys", mode="before")

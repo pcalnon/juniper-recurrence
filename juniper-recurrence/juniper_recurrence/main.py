@@ -64,7 +64,7 @@ def _build_parser() -> argparse.ArgumentParser:
     serve = subparsers.add_parser("serve", help="Run the FastAPI service under uvicorn.")
     serve.add_argument("--host", default=None, help="Bind host (defaults to JUNIPER_RECURRENCE_HOST / settings).")
     serve.add_argument("--port", type=int, default=None, help="Bind port (defaults to JUNIPER_RECURRENCE_PORT / settings).")
-    serve.add_argument("--config", default=None, help="Experiment YAML whose service: block overrides env (sets JUNIPER_RECURRENCE_CONFIG_FILE before settings load; Wave 3.3).")
+    serve.add_argument("--config", default=None, help="Experiment YAML whose service: block supplies settings that no JUNIPER_RECURRENCE_* environment variable sets (env > YAML > defaults; sets JUNIPER_RECURRENCE_CONFIG_FILE before settings load).")
 
     train = subparsers.add_parser("train", help="Headless: fit the LMU on a dataset and print metrics.", epilog=_TRAIN_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     train.add_argument("--dataset", default=None, help="Dataset id to train on.")
@@ -92,7 +92,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Which observation the LMU memory holds over each interval (juniper-recurrence#247): 'previous' (default) holds the interval's starting observation, so a window's last row is never read; 'current' holds its ending observation. Every readout accepts both; with the linear readout and a GCV-selected ridge 'current' logs a warning.",
     )
     train.add_argument("--out", default=None, help="Path to save the trained model (.npz) via LMUSerializer.")
-    train.add_argument("--config", default=None, help="Experiment YAML whose service: block overrides env (sets JUNIPER_RECURRENCE_CONFIG_FILE before settings load; Wave 3.3).")
+    train.add_argument("--config", default=None, help="Experiment YAML whose service: block supplies settings that no JUNIPER_RECURRENCE_* environment variable sets (env > YAML > defaults; sets JUNIPER_RECURRENCE_CONFIG_FILE before settings load).")
 
     return parser
 
@@ -116,7 +116,10 @@ def _serve(args: argparse.Namespace) -> int:
 # W-11 (CLI experimentation plan SS11 / Wave 3.6): ``train`` seeds its argparse defaults
 # from the experiment YAML's ``train:`` block. Precedence: an explicitly-passed CLI flag
 # wins; an unset flag (None) falls back to the YAML value; absent both, the existing
-# settings/builder defaults apply (SS5.1: CLI > YAML > env-backed settings > defaults).
+# settings/builder defaults apply (CLI > YAML train: > Settings > defaults). The Overtoad's
+# 2026-12-26 env-over-YAML ruling does not reach this block: no train: key has an environment
+# variable, and the Settings fallback (default_d / default_theta / default_ridge) already
+# resolves env > YAML service: > defaults.
 # main() has already threaded --config into JUNIPER_RECURRENCE_CONFIG_FILE, and the
 # Settings source fail-loud-validates the file (SS5.6) before these helpers read it.
 _W11_TRAIN_KEYS = ("d", "theta", "ridge", "readout", "rff_features", "rff_gamma", "mlp_hidden", "mlp_weight_decay", "mlp_lr", "mlp_max_epochs", "mlp_patience", "alignment")

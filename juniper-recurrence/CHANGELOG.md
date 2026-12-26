@@ -9,6 +9,25 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING: environment variables now outrank the experiment YAML's `service:` block.** A launch that sets
+  both a `JUNIPER_RECURRENCE_*` variable and the same key in the YAML named by `--config` (or
+  `JUNIPER_RECURRENCE_CONFIG_FILE`) now gets the environment's value; 0.4.0 through 0.9.2 gave it the YAML's. The
+  order is constructor arguments, then environment variables and `_FILE` secrets, then the YAML, then the defaults.
+  The Overtoad ruled it on 2026-12-26 (juniper-ml logging requirements ruling C1 / LR-31), reversing the order §5.1
+  of juniper-ml's CLI experimentation plan ratified for Wave 3.3.
+  - A secret the operator sets (`JUNIPER_RECURRENCE_API_KEYS`, `JUNIPER_DATA_API_KEY`, or either one's `_FILE`
+    form) also outranks an `api_keys` or `juniper_data_api_key` key in the YAML, which is ignored with an INFO log.
+  - The YAML's validation is unchanged: unknown blocks or keys, a bad `schema_version`, and the launcher-owned
+    `host`, `port` and `juniper_data_url` still fail before boot. The `train:` block's seeding of `train`'s flags
+    is unchanged: no `train:` key has an environment variable.
+  - Who is affected: no tracked experiment config or recorded launch in the Juniper repositories. juniper-ml's
+    launcher exports `METRICS_ENABLED=true` and `RATE_LIMIT_ENABLED=false` beside every YAML, and every YAML that
+    sets those keys sets the same values (census:
+    juniper-ml `notes/JUNIPER_2026-12-26_JUNIPER-RECURRENCE_ENV-OVER-YAML-PRECEDENCE-CENSUS.md`). A shell that
+    exports, say, `JUNIPER_RECURRENCE_LOG_LEVEL` now changes a YAML-configured run, where it was ignored.
+
 ## [0.9.2] - 2026-12-24
 
 ### Changed

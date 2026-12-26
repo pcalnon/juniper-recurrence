@@ -2,7 +2,7 @@
 # Drive with the juniper-ml stack:
 #   util/experiment_stack.bash --up --recurrence --config conf/experiments/irregular-sine-rff.yaml
 #   python util/experiments/run_experiment.py --config .../irregular-sine-rff.yaml --run-dir $RUN_DIR
-# The service: block is consumed by the app's ExperimentYamlSettingsSource (YAML > env, §5.1);
+# The service: block is consumed by the app's ExperimentYamlSettingsSource (env > YAML, §5.1 as amended 2026-12-26);
 # dataset:/train:/crossval:/predict: by the driver; outputs: by the driver/launcher — never Settings.
 schema_version: 1
 experiment:
