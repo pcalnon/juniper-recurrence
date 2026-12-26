@@ -9,6 +9,8 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
 ### Changed
 
 - **BREAKING: environment variables now outrank the experiment YAML's `service:` block.** A launch that sets
