@@ -37,7 +37,7 @@ selects, runs and reports). This file declares only what the engine cannot read 
 - the checkout check: a checkout has ``ci-recurrence-*.yml`` workflows, and no root ``pyproject.toml``;
 - the ``--help`` text, which tests/test_run_tests.py pins against README.md.
 
-The engine ships in juniper-ci-tools 0.10 (``ENGINE_REQUIREMENT``), which ``ci-tooling.yml`` installs. Install it
+The engine ships in juniper-ci-tools from 0.10; ``ENGINE_REQUIREMENT`` is what ``ci-tooling.yml`` installs. Install it
 into the environment you run this script with; without it the script prints the command that installs it and exits
 3, the engine's UNAVAILABLE (nothing failed, and nothing could run).
 """
@@ -48,8 +48,10 @@ import shlex
 import sys
 
 # The juniper-ci-tools releases this spec is written for: ci-tooling.yml, which runs this script's suite, installs
-# exactly this (tests/test_run_tests.py checks it).
-ENGINE_REQUIREMENT = "juniper-ci-tools>=0.10.0,<0.12.0"
+# exactly this (tests/test_run_tests.py checks it). The floor is 0.11.1 because sequence-safety.yml's is: that job
+# runs a unittest suite, so the unittest lane merges its install, and 0.11.1 is the first release whose symbol screen
+# fails a lost test under --advisory too.
+ENGINE_REQUIREMENT = "juniper-ci-tools>=0.11.1,<0.12.0"
 
 try:
     from juniper_ci_tools import run_tests as rt
