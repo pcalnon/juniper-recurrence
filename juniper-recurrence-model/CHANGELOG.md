@@ -8,6 +8,18 @@ with [PEP 440](https://peps.python.org/pep-0440/) pre-release identifiers.
 
 ## [Unreleased]
 
+### Changed
+
+- **Importing `juniper_recurrence_model` adds a `NullHandler` to its top-level logger** (LR-85 of juniper-ml's
+  `notes/JUNIPER_2026-12-24_JUNIPER-ECOSYSTEM_LOGGING-REQUIREMENTS.md`; PR 3.5 of
+  `notes/JUNIPER_2026-12-26_JUNIPER-ECOSYSTEM_LOGGING-IMPLEMENTATION-PLAN.md`). The package still configures no
+  other handler, level or file.
+  - **A host that configures no logging no longer gets this package's WARNING and ERROR records on stderr.**
+    Until now they reached it through `logging`'s last-resort handler. A host that configures logging, with
+    `logging.basicConfig()` or its own handlers, gets every record as before.
+  - `tests/test_logging_null_handler.py` imports the package in a fresh interpreter and asserts the one
+    `NullHandler`, an unconfigured root logger, and no handler, level or `propagate = False` on any module logger.
+
 ## [0.8.1] - 2026-12-20
 
 ### Fixed

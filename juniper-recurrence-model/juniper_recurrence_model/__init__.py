@@ -10,12 +10,20 @@ See the design of record ``notes/JUNIPER_RECURRENCE_MODEL_DETAILED_DESIGN_2026-0
 the WS-4 build plan ``notes/JUNIPER_RECURRENCE_WS4_MODEL_BUILD_PLAN_2026-06-15.md`` (juniper-ml).
 """
 
+import logging
+
 from juniper_recurrence_model._readout_mlp import MLPReadout, MLPReadoutSpec
 from juniper_recurrence_model._version import __version__
 from juniper_recurrence_model.data import SequenceData, load_sequence_npz, sequence_data_from_arrays
 from juniper_recurrence_model.model import LMURegressor, LMUSerializer
 from juniper_recurrence_model.readouts import LinearReadout, LinearReadoutSpec, Readout, ReadoutSpec, RFFReadout, RFFReadoutSpec, RidgeParam
 from juniper_recurrence_model.units import VariableStepLMUMemory, lmu_matrices
+
+# LR-85 (juniper-ml notes/JUNIPER_2026-12-24_JUNIPER-ECOSYSTEM_LOGGING-REQUIREMENTS.md): a library configures no handler
+# and writes no file. The NullHandler on the package's top-level logger keeps a host that configures no logging from
+# getting this package's WARNING and ERROR records on stderr through logging's last-resort handler. A host that does
+# configure logging gets every record, at the level it sets.
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "__version__",
