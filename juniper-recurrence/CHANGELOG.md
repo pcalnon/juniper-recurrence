@@ -9,6 +9,8 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-30
+
 ### Changed
 
 - **Logging runs on juniper-logging** (PR 3.3 of juniper-ml's logging plan,
