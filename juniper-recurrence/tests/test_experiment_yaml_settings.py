@@ -61,7 +61,7 @@ class TestExperimentYamlLayer:
     # adjacent pair is told apart: init over env, env over YAML, YAML over the default.
     _LAYERS = {
         # field: (default, YAML value, env value as written, env value parsed, init value)
-        "log_level": ("INFO", "DEBUG", "ERROR", "ERROR", "WARNING"),
+        "log_level": (None, "DEBUG", "ERROR", "ERROR", "WARNING"),
         "rate_limit_enabled": (True, False, "true", True, False),
         "default_d": (16, 32, "48", 48, 64),
     }

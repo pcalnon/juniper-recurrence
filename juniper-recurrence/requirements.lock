@@ -117,6 +117,16 @@
 # pure-Python wheels, and the arm64 pre-flight above passes. osv-scanner reports no known
 # vulnerability for the 31 pins on 2026-12-30. No ``pyproject.toml`` floor moves: neither package
 # is a direct dependency of this app.
+#
+# REGENERATED 2026-12-30, TARGETED, for PR 3.3 of juniper-ml's logging plan
+# (notes/JUNIPER_2026-12-26_JUNIPER-ECOSYSTEM_LOGGING-IMPLEMENTATION-PLAN.md): the command above plus
+# ``--upgrade-package juniper-observability``, compiled onto a copy of this file so every other pin
+# is held. ``juniper-observability`` 0.4.2 -> **0.5.0** (its ``configure_logging`` runs on
+# juniper-logging), and two NEW pins: ``juniper-logging`` **0.1.2**, now a direct dependency of
+# this app and one of juniper-observability 0.5.0, and ``juniper-config-tools`` **0.1.2**, which
+# juniper-logging requires. Those are the ONLY changes; the count goes 31 -> 33. All three are
+# pure-Python wheels, and the arm64 pre-flight above passes for all 33 pins. The ``pyproject.toml``
+# floors move with them.
 annotated-doc==0.0.5
     # via fastapi
 annotated-types==0.8.0
@@ -143,14 +153,20 @@ idna==3.19
     # via
     #   anyio
     #   requests
+juniper-config-tools==0.1.2
+    # via juniper-logging
 juniper-data-client==0.6.0
     # via juniper-recurrence (pyproject.toml)
+juniper-logging==0.1.2
+    # via
+    #   juniper-recurrence (pyproject.toml)
+    #   juniper-observability
 juniper-model-core==0.3.1
     # via
     #   juniper-recurrence (pyproject.toml)
     #   juniper-recurrence-model
     #   juniper-service-core
-juniper-observability==0.4.2
+juniper-observability==0.5.0
     # via juniper-recurrence (pyproject.toml)
 juniper-recurrence-model==0.8.0
     # via juniper-recurrence (pyproject.toml)

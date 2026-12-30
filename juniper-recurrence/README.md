@@ -159,11 +159,33 @@ the YAML's `service:` block, then the defaults. An exported `JUNIPER_RECURRENCE_
 therefore wins over the same key in the YAML, and the YAML never overrides a secret the
 environment sets. `host`, `port` and `juniper_data_url` are refused in the YAML.
 
+### Logging
+
+The app's lifespan sets logging up on juniper-logging; its first record names the mode, format, level,
+directory and file it chose.
+
+- **Modes** (`JUNIPER_RECURRENCE_LOG_MODE`). `12factor` writes every record as one line to stdout and
+  opens no file. `custom` writes the process's own file, `recurrence.<pid>.log`, in
+  `JUNIPER_RECURRENCE_LOG_DIR` (default `$XDG_STATE_HOME/juniper/recurrence/logs`), and the console
+  unless `JUNIPER_RECURRENCE_LOG_CONSOLE=false`. Unset, the mode is `12factor` in a container, under
+  Kubernetes or under systemd, and `custom` elsewhere, so the image logs to stdout only.
+- **Levels**: TRACE, VERBOSE, DEBUG, INFO, STATUS, AUDIT, WARNING, ERROR, CRITICAL and FATAL, in any
+  case. An unknown name stops startup; it is never read as INFO.
+- **Format**: `text`, or `json` for one object per record. With the `[observability]` extra a JSON
+  record also carries `request_id`.
+- **Precedence** for the level and format, highest first: a constructor argument,
+  `JUNIPER_RECURRENCE_LOG_LEVEL` / `_LOG_FORMAT`, the project-wide `JUNIPER_LOG_LEVEL` / `_LOG_FORMAT`,
+  the YAML's `service.log_level` / `service.log_format`, then INFO and text. The mode, directory, file
+  name and console switch read `JUNIPER_RECURRENCE_LOG_<PARAM>`, then `JUNIPER_LOG_<PARAM>`.
+- uvicorn's own loggers keep uvicorn's handlers, line format and level (`info`).
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `JUNIPER_RECURRENCE_HOST` | `127.0.0.1` | Bind host. The container image sets `0.0.0.0`. |
 | `JUNIPER_RECURRENCE_PORT` | `8210` | Bind port (deploy maps host `8211` → container `8210`). |
 | `JUNIPER_RECURRENCE_API_KEYS` | _(unset)_ | CSV or JSON-array of valid `X-API-Key` values. |
+| `JUNIPER_RECURRENCE_LOG_LEVEL` / `_LOG_FORMAT` | `INFO` / `text` | Log level (TRACE to FATAL) and `text` or `json`. See [Logging](#logging). |
+| `JUNIPER_RECURRENCE_LOG_MODE` | by context | `12factor` (stdout only) or `custom` (a per-process file and the console). |
 | `JUNIPER_DATA_URL` | `http://localhost:8100` | Upstream juniper-data base URL. |
 | `JUNIPER_DATA_API_KEY` | _(unset)_ | Outbound `X-API-Key` to juniper-data. |
 | `JUNIPER_RECURRENCE_JUNIPER_DATA_TIMEOUT_SECONDS` | `120` | Per-request timeout of the service's juniper-data client -- dataset creation, where a cold `equities_seq` fetch happens, included. Keep it below your callers' own timeouts. |
