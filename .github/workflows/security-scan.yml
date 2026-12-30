@@ -22,6 +22,14 @@
 #    the skipped editable install as a dependency-collection failure, and --strict
 #    turns that into exit 1 on every run. A real vulnerability still exits 1.
 #
+#    The ``pip-audit (image lock)`` job audits ``juniper-recurrence/requirements.lock`` AS
+#    PINNED. The matrix legs above resolve each package's dependencies fresh, so they see
+#    the newest release of every dependency and never the versions the container image
+#    installs. On 2026-12-30 the lock pinned a ``certifi`` and a ``urllib3`` with one
+#    critical and two high advisories while all three legs were green (audit finding
+#    SEC-F24). ``--no-deps --disable-pip`` reads the pins without installing anything, and
+#    ``--strict`` is safe here because no editable install is involved.
+#
 #####################################################################################################################################################################################################
 
 name: Scheduled Security Scan
@@ -63,3 +71,21 @@ jobs:
 
       - name: Run pip-audit (dependency vulnerabilities)
         run: pip-audit --desc on --skip-editable
+
+  pip-audit-image-lock:
+    name: pip-audit (image lock)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install pip-audit
+        run: |
+          python -m pip install --upgrade "pip>=26.1.1"
+          pip install pip-audit
+
+      - name: Run pip-audit on the image lock (the pins the container installs)
+        run: pip-audit --desc on --strict --no-deps --disable-pip -r juniper-recurrence/requirements.lock
