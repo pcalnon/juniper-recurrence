@@ -9,6 +9,7 @@ the shared ``JUNIPER_DATA_URL`` alias, and — the recorded incident — that no
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from juniper_recurrence.settings import Settings
 
@@ -165,3 +166,36 @@ def test_no_dotenv_leak(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("JUNIPER_RECURRENCE_PORT=9999\n")
     monkeypatch.chdir(tmp_path)
     assert Settings().port == 8210
+
+
+@pytest.mark.parametrize(("field", "value"), [("log_level", "WARN"), ("log_level", "LOUD"), ("log_format", "yaml")])
+def test_unknown_log_level_or_format_is_refused_at_construction(field, value):
+    """A name juniper-logging does not know stops startup; it is never read as INFO or text."""
+    with pytest.raises(ValidationError) as raised:
+        Settings(**{field: value})
+    assert field in str(raised.value)
+
+
+def test_log_level_and_format_take_any_case_from_the_environment(monkeypatch):
+    monkeypatch.setenv("JUNIPER_RECURRENCE_LOG_LEVEL", "status")
+    monkeypatch.setenv("JUNIPER_RECURRENCE_LOG_FORMAT", "JSON")
+    settings = Settings()
+    assert (settings.log_level, settings.log_format) == ("status", "JSON")
+
+
+def test_project_logging_variables_rank_below_the_service_variables(monkeypatch):
+    """JUNIPER_LOG_LEVEL / _LOG_FORMAT fill a field its own variable leaves unset, and lose to that variable."""
+    monkeypatch.setenv("JUNIPER_LOG_LEVEL", "ERROR")
+    monkeypatch.setenv("JUNIPER_LOG_FORMAT", "json")
+    assert (Settings().log_level, Settings().log_format) == ("ERROR", "json")
+    monkeypatch.setenv("JUNIPER_RECURRENCE_LOG_LEVEL", "DEBUG")
+    assert (Settings().log_level, Settings().log_format) == ("DEBUG", "json")
+    assert Settings(log_level="TRACE").log_level == "TRACE"
+
+
+def test_an_empty_log_variable_is_unset(monkeypatch):
+    """An empty variable (a compose file passing an unset host variable) is not an unknown level: the field is unset."""
+    monkeypatch.setenv("JUNIPER_RECURRENCE_LOG_LEVEL", "")
+    monkeypatch.setenv("JUNIPER_LOG_FORMAT", " ")
+    settings = Settings()
+    assert (settings.log_level, settings.log_format) == (None, None)
