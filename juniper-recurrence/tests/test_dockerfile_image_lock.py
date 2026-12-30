@@ -107,3 +107,14 @@ class TestPublishWorkflowWatchesTheLock:
         data["on"] = data.pop(True, data.get("on"))
         paths = data["on"]["pull_request"]["paths"]
         assert LOCK_REL in paths, f"{LOCK_REL!r} missing from the pull_request paths filter: {paths}"
+
+
+def test_image_sets_the_bind_all_host_itself():
+    """The settings default is loopback, so the image listens on its published port only because the Dockerfile says so.
+
+    Without this ``ENV`` a container would bind 127.0.0.1 inside its own network namespace and every health check
+    and every caller from another container would be refused.
+    """
+    joined = re.sub(r"\\\n\s*", " ", _dockerfile_text())
+    env_lines = [line for line in joined.splitlines() if line.startswith("ENV ")]
+    assert any(re.search(r"\bJUNIPER_RECURRENCE_HOST=0\.0\.0\.0\b", line) for line in env_lines), f"no ENV sets JUNIPER_RECURRENCE_HOST=0.0.0.0: {env_lines}"

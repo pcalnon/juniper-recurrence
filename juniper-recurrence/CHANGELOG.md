@@ -9,6 +9,14 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING: `juniper-recurrence serve` binds `127.0.0.1` by default** (was `0.0.0.0`). Outside a container the
+  service listened on every interface, with authentication off unless `JUNIPER_RECURRENCE_REQUIRE_AUTH` was set.
+  The default now matches juniper-cascor, juniper-canopy and juniper-data. **The container image is unchanged**: its
+  Dockerfile sets `JUNIPER_RECURRENCE_HOST=0.0.0.0`, and juniper-deploy's compose file sets the same variable. To
+  listen on every interface from a host install, set `JUNIPER_RECURRENCE_HOST=0.0.0.0` or pass `--host 0.0.0.0`.
+
 ### Security
 
 - **The image lock pins `certifi` 2026.11.20 and `urllib3` 2.8.1** (were 2026.7.22 and 2.7.0). The old pins carried
