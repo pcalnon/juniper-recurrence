@@ -105,6 +105,18 @@
 # of this file as a constraint, accepted the set and resolved exactly these 31 pins, on x86_64 and
 # on aarch64 (manylinux 2_17 to 2_36 tags). The new pin is a pure-Python wheel, and the arm64
 # pre-flight above passes for all 31 pins. The ``pyproject.toml`` floor moves with it.
+#
+# REGENERATED 2026-12-30, TARGETED, for security finding SEC-F24 of the 2026-12-30 ecosystem audit
+# (juniper-ml notes/JUNIPER_2026-12-30_JUNIPER-ECOSYSTEM_SECURITY-AUDIT-SUMMARY.md): the command
+# above plus ``--upgrade-package certifi --upgrade-package urllib3``, compiled onto a copy of this
+# file so every other pin is held. ``certifi`` 2026.7.22 -> **2026.11.20** (GHSA-6q48-6c7w-9gw2,
+# fixed in 2026.10.18: the bundle carried root CAs whose intermediate CA keys were compromised) and
+# ``urllib3`` 2.7.0 -> **2.8.1** (GHSA-8988-9cw3-xx77, GHSA-vxq7-64xx-v4gw and GHSA-gh4c-6fx4-qh6g,
+# all fixed in 2.8.0). Those two are the ONLY pin changes; the count is unchanged at 31. They are
+# the versions the juniper-cascor, juniper-data and juniper-canopy locks already pin. Both are
+# pure-Python wheels, and the arm64 pre-flight above passes. osv-scanner reports no known
+# vulnerability for the 31 pins on 2026-12-30. No ``pyproject.toml`` floor moves: neither package
+# is a direct dependency of this app.
 annotated-doc==0.0.5
     # via fastapi
 annotated-types==0.8.0
@@ -113,7 +125,7 @@ anyio==4.15.1
     # via
     #   starlette
     #   watchfiles
-certifi==2026.7.22
+certifi==2026.11.20
     # via requests
 charset-normalizer==3.5.1
     # via requests
@@ -192,7 +204,7 @@ typing-inspection==0.4.4
     #   fastapi
     #   pydantic
     #   pydantic-settings
-urllib3==2.7.0
+urllib3==2.8.1
     # via
     #   juniper-data-client
     #   requests

@@ -9,6 +9,15 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ## [Unreleased]
 
+### Security
+
+- **The image lock pins `certifi` 2026.11.20 and `urllib3` 2.8.1** (were 2026.7.22 and 2.7.0). The old pins carried
+  GHSA-6q48-6c7w-9gw2 (certifi: root CAs whose intermediate CA keys were compromised) and three urllib3 advisories
+  fixed in 2.8.0 (GHSA-8988-9cw3-xx77, GHSA-vxq7-64xx-v4gw, GHSA-gh4c-6fx4-qh6g). No other pin moves. The next image
+  carries the fix; an environment installed from PyPI resolves its own versions and is not affected by this lock.
+- The weekly security scan now audits `requirements.lock` as pinned (`pip-audit (image lock)`), so a vulnerable pin
+  is reported even when a fresh resolution of the same dependencies is clean.
+
 ## [0.10.0] - 2026-12-26
 
 ### Changed
