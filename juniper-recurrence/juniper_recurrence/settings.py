@@ -37,7 +37,7 @@ from typing import Annotated, Any, Literal
 
 import yaml
 from juniper_service_core import SettingsBase, get_secret
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import NoDecode, PydanticBaseSettingsSource, SettingsConfigDict
 
 __all__ = ["Settings"]
@@ -63,6 +63,14 @@ _EXPERIMENT_SERVICE_FORBIDDEN_KEYS: frozenset = frozenset({"host", "port", "juni
 _SECRET_ENV_VARS: dict[str, str] = {"api_keys": "JUNIPER_RECURRENCE_API_KEYS", "juniper_data_api_key": "JUNIPER_DATA_API_KEY"}
 
 _experiment_config_logger = logging.getLogger("juniper_recurrence.settings")
+
+# The logging fields and the project-wide variable each also reads (LR-31's project environment layer).
+_PROJECT_LOGGING_ENV_VARS: dict[str, str] = {"log_level": "JUNIPER_LOG_LEVEL", "log_format": "JUNIPER_LOG_FORMAT"}
+
+
+def _project_logging_env() -> dict[str, str]:
+    """A settings source: ``JUNIPER_LOG_LEVEL`` / ``JUNIPER_LOG_FORMAT``, for the fields that have a non-empty one."""
+    return {field: value for field, name in _PROJECT_LOGGING_ENV_VARS.items() if (value := os.environ.get(name, "").strip())}
 
 
 class ExperimentConfigError(ValueError):
@@ -151,7 +159,7 @@ class Settings(SettingsBase):
 
     @classmethod
     def settings_customise_sources(cls, settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings):
-        """CLI/init > env (and ``_FILE`` secrets) > YAML ``service:`` block > defaults.
+        """CLI/init > env (and ``_FILE`` secrets) > ``JUNIPER_LOG_*`` > YAML ``service:`` block > defaults.
 
         The Overtoad's ruling of 2026-12-26 (juniper-ml logging requirements ruling C1 /
         LR-31: environment variables outrank configuration files) reversed the Wave 3.3
@@ -159,8 +167,11 @@ class Settings(SettingsBase):
         The YAML source is inserted only when ``JUNIPER_RECURRENCE_CONFIG_FILE`` is set,
         so the layer is inert for every existing env/compose deployment (plan risk R-4).
         (No ``.env`` tier here by design -- see the module docstring's env-file-leak note.)
+
+        ``JUNIPER_LOG_LEVEL`` and ``JUNIPER_LOG_FORMAT``, the project-wide logging variables,
+        sit where LR-31 puts them: below this service's own variables and above the YAML.
         """
-        sources: list[Any] = [init_settings, env_settings, dotenv_settings, file_secret_settings]
+        sources: list[Any] = [init_settings, env_settings, dotenv_settings, file_secret_settings, _project_logging_env]
         yaml_path = os.environ.get(_EXPERIMENT_CONFIG_ENV_VAR)
         if yaml_path:
             sources.append(ExperimentYamlSettingsSource(settings_cls, yaml_file=yaml_path))
@@ -178,11 +189,15 @@ class Settings(SettingsBase):
     port: int = 8210  # container port; deploy maps host 8211 -> ctr 8210 (design §6.8)
 
     # --- logging ----------------------------------------------------------------------
-    # ``SettingsBase`` supplies ``log_level`` (default "INFO"); ``log_format`` selects the
-    # output style consumed by ``juniper_observability.configure_logging`` — "json" for
-    # structured-JSON (log shippers) or "text" for human-readable. "text" is the ecosystem
-    # default (matches juniper-data / juniper-cascor / juniper-canopy).
-    log_format: str = "text"
+    # Both are unset by default, and ``logging_config.init_logging`` hands juniper-logging what
+    # this object resolved: an init argument, ``JUNIPER_RECURRENCE_LOG_LEVEL`` / ``_LOG_FORMAT``,
+    # ``JUNIPER_LOG_LEVEL`` / ``_LOG_FORMAT``, then the YAML ``service:`` block. Unset, juniper-logging's
+    # defaults apply (INFO and text). ``SettingsBase``'s "INFO" default is overridden because a
+    # default named here would be an explicit setting to juniper-logging.
+    # ``log_level`` is any name in juniper-logging's table, in any case; ``log_format`` is "json"
+    # (one object per record, for log shippers) or "text".
+    log_level: str | None = None
+    log_format: str | None = None
 
     # --- API-key auth + rate limiting -------------------------------------------------
     api_keys: Annotated[list[str] | None, NoDecode] = Field(default=None)
@@ -305,6 +320,25 @@ class Settings(SettingsBase):
         if isinstance(value, (list, tuple)):
             cleaned = [str(item).strip() for item in value if str(item).strip()]
             return cleaned or None
+        return value
+
+    @field_validator("log_level", "log_format")
+    @classmethod
+    def _validate_logging_setting(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """Refuse a level or format juniper-logging does not know, at construction; an empty value is unset.
+
+        An empty ``JUNIPER_RECURRENCE_LOG_LEVEL`` (a compose file passing ``${UNSET_VAR}``)
+        therefore falls through to ``JUNIPER_LOG_LEVEL`` and then the default. It does not fall
+        through to the YAML: pydantic has already let the empty variable outrank it.
+        """
+        if value is None or not value.strip():
+            return None
+        if info.field_name == "log_level":
+            from juniper_logging import level_number
+
+            level_number(value)
+        elif value.strip().lower() not in ("text", "json"):
+            raise ValueError(f"{value!r} is not one of text, json")
         return value
 
     @field_validator("juniper_data_api_key")

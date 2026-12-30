@@ -30,8 +30,8 @@ def test_defaults():
     assert settings.default_d == 16
     assert settings.default_theta is None
     assert settings.default_ridge == "gcv"  # W5.8 (B), 0.7.0: a bare linear request gets GCV, which abstains (the intercept-only fit) when that fit beats every grid point
-    assert settings.log_level == "INFO"  # inherited from SettingsBase
-    assert settings.log_format == "text"
+    assert settings.log_level is None  # unset: juniper-logging's default, INFO, applies
+    assert settings.log_format is None  # unset: juniper-logging's default, text, applies
 
 
 def test_default_ridge_accepts_gcv_and_a_float():

@@ -1,7 +1,8 @@
 """Shared pytest fixtures for the juniper-recurrence app test suite.
 
 * ``_clean_juniper_env`` (autouse) clears ambient ``JUNIPER_*`` env vars so every test
-  sees the documented defaults regardless of the developer's shell or a stray ``.env``.
+  sees the documented defaults regardless of the developer's shell or a stray ``.env``, then
+  pins logging to 12-factor mode so a test that sets logging up opens no log file.
 * ``synthetic_npz_arrays`` builds a minimal, valid 3-D sequence NPZ array mapping.
 * ``fake_data`` patches the data adapter (``JuniperDataClient`` + ``validate_npz_contract``)
   to serve those arrays, so route/CLI tests exercise the real mapping + model + lifecycle
@@ -21,6 +22,9 @@ def _clean_juniper_env(monkeypatch):
     for key in list(os.environ):
         if key.startswith("JUNIPER_"):
             monkeypatch.delenv(key, raising=False)
+    # Unset, the mode is ``custom`` outside a container, and init_logging would then write
+    # ``recurrence.<pid>.log`` under the developer's $XDG_STATE_HOME.
+    monkeypatch.setenv("JUNIPER_RECURRENCE_LOG_MODE", "12factor")
     yield
 
 

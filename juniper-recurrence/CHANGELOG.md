@@ -11,6 +11,30 @@ The model package (`juniper-recurrence-model`) maintains its own changelog under
 
 ### Changed
 
+- **Logging runs on juniper-logging** (PR 3.3 of juniper-ml's logging plan,
+  `notes/JUNIPER_2026-12-26_JUNIPER-ECOSYSTEM_LOGGING-IMPLEMENTATION-PLAN.md`; LR-01, LR-02, LR-10).
+  - **Two modes**, chosen by `JUNIPER_RECURRENCE_LOG_MODE` or `JUNIPER_LOG_MODE`. `12factor` writes every record as
+    one line to **stdout** and opens no file. `custom` writes the process's own file, `recurrence.<pid>.log`, under
+    `JUNIPER_RECURRENCE_LOG_DIR` (default `$XDG_STATE_HOME/juniper/recurrence/logs`), and the console. Unset, the mode
+    is `12factor` in a container, under Kubernetes or under systemd, and `custom` elsewhere.
+  - **BREAKING for a log reader**: records went to stderr in the line `<asctime> [<LEVEL>] <logger>: <message>`. They
+    now go to stdout (and, in custom mode, a file) in juniper-logging's line, with an ISO 8601 UTC timestamp in
+    milliseconds. A `serve` outside a container now also writes a log file.
+  - **The whole level table**: TRACE, VERBOSE, DEBUG, INFO, STATUS, AUDIT, WARNING, ERROR, CRITICAL and FATAL, in any
+    case. **An unknown level or format stops startup** (`Settings` refuses it); it was read as INFO or text.
+  - **`JUNIPER_LOG_LEVEL` and `JUNIPER_LOG_FORMAT` now reach the service**, below `JUNIPER_RECURRENCE_LOG_LEVEL` /
+    `_LOG_FORMAT` and above the YAML's `service:` block. `Settings.log_level` and `log_format` default to `None`
+    (were `"INFO"` and `"text"`); unset, juniper-logging's defaults apply, which are INFO and text.
+  - **Without the `[observability]` extra** logging is the same, on juniper-logging directly; only `request_id` is
+    missing from a JSON record. It was a bare `logging.basicConfig`.
+  - `logging_config.init_logging` returns juniper-logging's `LoggingSetup` (it returned `None`).
+  - Requirements: `juniper-logging>=0.1.1,<0.3.0` (new, direct), and the `[observability]` extra is
+    `juniper-observability[prometheus]>=0.5.0,<0.6.0` (was `>=0.4.2,<0.5.0`).
+  - **The image's lock**: `juniper-observability` 0.4.2 -> 0.5.0, and two new pins, `juniper-logging` 0.1.2 and
+    `juniper-config-tools` 0.1.2 (33 pins, was 31). Nothing else moves.
+  - `tests/test_logging_precedence.py` runs juniper-logging's precedence table through the app's real lifespan for
+    the five layers that have a route into this service, and CI's build job runs it against the built wheel
+    (LR-33, LR-73).
 - **BREAKING: `juniper-recurrence serve` binds `127.0.0.1` by default** (was `0.0.0.0`). Outside a container the
   service listened on every interface, with authentication off unless `JUNIPER_RECURRENCE_REQUIRE_AUTH` was set.
   The default now matches juniper-cascor, juniper-canopy and juniper-data. **The container image is unchanged**: its

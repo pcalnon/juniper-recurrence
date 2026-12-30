@@ -230,6 +230,18 @@ jobs:
           /tmp/rec-app-smoke/bin/pip install --quiet dist/juniper_recurrence-*.whl
           /tmp/rec-app-smoke/bin/python -c "import juniper_recurrence as m; from juniper_recurrence.app import build_app; print('import OK', m.__version__); assert build_app is not None"
 
+      # Logging plan PR 3.3 (LR-33, LR-73): the precedence table runs against the wheel just built,
+      # installed with its [observability] extra into its own environment, and the script fails
+      # unless the juniper_recurrence it imports is the one in site-packages.
+      - name: Run the logging precedence table against the built wheel
+        run: |
+          set -euo pipefail
+          python -m venv "${RUNNER_TEMP}/rec-app-lr33"
+          "${RUNNER_TEMP}/rec-app-lr33/bin/pip" install --quiet --upgrade pip
+          "${RUNNER_TEMP}/rec-app-lr33/bin/pip" install --quiet "$(ls dist/juniper_recurrence-*.whl)[observability]" pytest
+          cd "${RUNNER_TEMP}"
+          JUNIPER_RECURRENCE_TEST_WHEEL=1 "${RUNNER_TEMP}/rec-app-lr33/bin/python" "${GITHUB_WORKSPACE}/juniper-recurrence/tests/test_logging_precedence.py"
+
   docker:
     name: Docker Build & Smoke Test
     runs-on: ubuntu-latest
