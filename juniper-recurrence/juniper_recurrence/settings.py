@@ -168,11 +168,13 @@ class Settings(SettingsBase):
 
     # --- service identity / bind (override SettingsBase defaults) ---------------------
     service_name: str = "juniper-recurrence"
-    # Container default binds all interfaces; for a local ``serve`` set
-    # ``JUNIPER_RECURRENCE_HOST=127.0.0.1`` (design §6.8). The bind-all is
-    # intentional for the containerised service, so the bandit pre-commit hook's
-    # B104 (hardcoded_bind_all_interfaces) finding is suppressed inline here.
-    host: str = "0.0.0.0"  # nosec B104 — intentional container bind-all (design §6.8)
+    # Loopback by default, as juniper-cascor, juniper-canopy and juniper-data are. The
+    # container image binds all interfaces because its Dockerfile sets
+    # ``JUNIPER_RECURRENCE_HOST=0.0.0.0`` (design §6.8), and the deploy compose file sets
+    # the same variable. Through 0.10.0 the bind-all was this default, so a ``serve`` on a
+    # host listened on every interface, with authentication off unless
+    # ``JUNIPER_RECURRENCE_REQUIRE_AUTH`` was set (audit finding SEC-F28).
+    host: str = "127.0.0.1"
     port: int = 8210  # container port; deploy maps host 8211 -> ctr 8210 (design §6.8)
 
     # --- logging ----------------------------------------------------------------------

@@ -19,7 +19,7 @@ from juniper_recurrence.settings import Settings
 def test_defaults():
     settings = Settings()
     assert settings.service_name == "juniper-recurrence"
-    assert settings.host == "0.0.0.0"
+    assert settings.host == "127.0.0.1"
     assert settings.port == 8210
     assert settings.api_keys is None
     assert settings.resolve_api_keys() == []
@@ -43,11 +43,11 @@ def test_default_ridge_accepts_gcv_and_a_float():
 
 def test_env_prefix_honored(monkeypatch):
     monkeypatch.setenv("JUNIPER_RECURRENCE_PORT", "8888")
-    monkeypatch.setenv("JUNIPER_RECURRENCE_HOST", "127.0.0.1")
+    monkeypatch.setenv("JUNIPER_RECURRENCE_HOST", "192.0.2.10")
     monkeypatch.setenv("JUNIPER_RECURRENCE_RATE_LIMIT_REQUESTS_PER_MINUTE", "5")
     settings = Settings()
     assert settings.port == 8888
-    assert settings.host == "127.0.0.1"
+    assert settings.host == "192.0.2.10"
     assert settings.rate_limit_requests_per_minute == 5
 
 

@@ -30,8 +30,8 @@ All upstreams resolve from PyPI: `juniper-service-core`, `juniper-model-core`,
 ## Run
 
 ```bash
-# Serve the API (single worker, in-process state). Binds 0.0.0.0:8210 by default;
-# set JUNIPER_RECURRENCE_HOST=127.0.0.1 for local-only.
+# Serve the API (single worker, in-process state). Binds 127.0.0.1:8210 by default;
+# set JUNIPER_RECURRENCE_HOST=0.0.0.0 to listen on every interface (the container image does).
 juniper-recurrence serve
 juniper-recurrence serve --host 127.0.0.1 --port 8210
 ```
@@ -161,7 +161,7 @@ environment sets. `host`, `port` and `juniper_data_url` are refused in the YAML.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `JUNIPER_RECURRENCE_HOST` | `0.0.0.0` | Bind host (container default; `127.0.0.1` locally). |
+| `JUNIPER_RECURRENCE_HOST` | `127.0.0.1` | Bind host. The container image sets `0.0.0.0`. |
 | `JUNIPER_RECURRENCE_PORT` | `8210` | Bind port (deploy maps host `8211` → container `8210`). |
 | `JUNIPER_RECURRENCE_API_KEYS` | _(unset)_ | CSV or JSON-array of valid `X-API-Key` values. |
 | `JUNIPER_DATA_URL` | `http://localhost:8100` | Upstream juniper-data base URL. |

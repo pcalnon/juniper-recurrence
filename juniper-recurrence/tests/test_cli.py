@@ -32,7 +32,7 @@ def test_serve_invokes_uvicorn_with_default_host_port(monkeypatch):
 
     assert rc == 0
     assert captured["target"] == "juniper_recurrence.app:app"
-    assert captured["host"] == "0.0.0.0"  # default (env cleared by conftest)
+    assert captured["host"] == "127.0.0.1"  # default (env cleared by conftest)
     assert captured["port"] == 8210
 
 
